@@ -1,0 +1,162 @@
+{
+  // Weights are 0..1 "how much does this fact raise suspicion if present". They combine with
+  // diminishing returns (noisy-OR), then reducers discount. Edit here; stored factors re-score history.
+  "risk": {
+    "new_entity":         { "weight": 0.05, "text": "it was not there when GhostFence first looked at this computer" },
+    "persistence":        { "weight": 0.20, "text": "it is set to start again on its own after a restart or sign-in" },
+    "unsigned":           { "weight": 0.35, "text": "it has no valid digital signature, so its publisher cannot be checked" },
+    "invalid_signature":  { "weight": 0.60, "text": "its digital signature is present but does not check out, so the file may have been altered" },
+    "user_writable_path": { "weight": 0.25, "text": "it lives in a folder that ordinary users and programs can write to" },
+    "network_path":       { "weight": 0.35, "text": "it runs from another computer on the network, so someone else controls the file and GhostFence cannot inspect it" },
+    "signer_changed":     { "weight": 0.45, "text": "it is now signed by a different publisher than before" },
+    "signature_lost":     { "weight": 0.50, "text": "it used to have a valid signature and no longer does" },
+    "hash_changed":       { "weight": 0.10, "text": "the file's contents changed" },
+    "command_changed":    { "weight": 0.30, "text": "the way it is launched changed" },
+    "path_changed":       { "weight": 0.30, "text": "it now points at a different file" },
+    "no_executable":      { "weight": 0.10, "text": "it does not point at a normal program file" },
+    "hijack_point":       { "weight": 0.40, "text": "it sits in a Windows setting that attackers abuse to run code at sign-in or whenever another program starts" },
+    "lolbin_target":     { "weight": 0.20, "text": "it runs through a general-purpose Windows tool that attackers often reuse" },
+    "encoded_command":    { "weight": 0.50, "text": "its command line contains an encoded (hidden) command" },
+    "runs_as_system":     { "weight": 0.10, "text": "it runs with the highest privileges on this computer" },
+
+    // The three exact cases. 1) Windows was told to record less. 2) The record of activity was erased. 3) Something suspicious appeared (the rest of this list).
+    "audit_policy_reduced":            { "weight": 0.60, "text": "Windows was told to record less: success or failure auditing was removed from a category" },
+    "audit_policy_changed":            { "weight": 0.35, "text": "the audit policy (what Windows records) was changed, and GhostFence could not tell whether Windows now records less" },
+    "system_log_cleared":              { "weight": 0.85, "text": "the Windows System log, a record of activity, was erased" },
+    "audit_log_cleared":               { "weight": 0.85, "text": "the Windows Security log, a record of activity, was erased" },
+    // Sign-ins and account changes (src/GhostFence.Engine/Identity.cs). Below min_incident_risk (30) = only listed on the Seen screen.
+    "remote_logon":                    { "weight": 0.35, "text": "someone signed in by Remote Desktop from another computer on your network" },
+    "remote_logon_internet":           { "weight": 0.75, "text": "someone signed in by Remote Desktop from an address on the internet" },
+    "network_logon_internet":          { "weight": 0.70, "text": "someone signed in over the network (file sharing or remote management) from an address on the internet" },
+    "network_logon_lan":                { "weight": 0.05, "text": "someone on your network signed in to this computer" },
+    "reconnect_logon":                  { "weight": 0.05, "text": "a session was unlocked or reconnected from another computer on your network" },
+    "reconnect_logon_internet":         { "weight": 0.50, "text": "a session was reconnected from an address on the internet" },
+    "failed_logon":                     { "weight": 0.05, "text": "a sign-in attempt failed" },
+    "logon_guessing":                   { "weight": 0.55, "text": "many sign-in attempts failed from one address in a few minutes, which is what password guessing looks like" },
+    "logon_after_failures":             { "weight": 0.90, "text": "someone signed in successfully right after repeated failures from the same address, so a guessed password may have worked" },
+    "explicit_credentials":             { "weight": 0.05, "text": "a program used another account's password to start something" },
+    "account_created":                  { "weight": 0.50, "text": "a new user account was created on this computer" },
+    "account_enabled":                  { "weight": 0.30, "text": "a user account was turned on" },
+    "account_disabled":                 { "weight": 0.05, "text": "a user account was turned off" },
+    "account_deleted":                  { "weight": 0.30, "text": "a user account was deleted" },
+    "password_reset":                   { "weight": 0.20, "text": "an account's password was reset by someone else" },
+    "group_member_added":               { "weight": 0.05, "text": "an account was added to a group" },
+    "admin_group_member_added":         { "weight": 0.70, "text": "an account was added to the Administrators group, which gives it full control of this computer" },
+    "account_lockout":                  { "weight": 0.35, "text": "an account was locked out after too many wrong passwords" },
+    "time_changed":                     { "weight": 0.45, "text": "the computer's clock was moved by several minutes, which can hide when things happened" },
+
+    "launch_encoded_command":          { "weight": 0.28, "text": "a program was started with an encoded (hidden) command" },
+    "launch_suspicious_command":       { "weight": 0.20, "text": "a program was started with a command line typical of downloaders or hidden scripts" },
+    "launch_from_document_or_browser": { "weight": 0.55, "text": "an Office document, browser or script host started a program with a hidden or downloader-style command" },
+    // Program starts are weak on their own on purpose (hidden-window scripts, encoded commands and writable folders are all common in legitimate work,
+    // and a first run of this logging raised 45 alerts in 15 minutes): all three stay below min_incident_risk, so a start only matters when it is
+    // joined to something stronger such as persistence. Alone, it is kept in Record.
+    "launch_from_user_writable_path":  { "weight": 0.15, "text": "a program was started from a folder that ordinary users and programs can write to" }
+  },
+  "reducers": {
+    "valid_signature":     { "weight": 0.50, "text": "it has a valid digital signature" },
+    "packaged_signature":  { "weight": 0.30, "text": "it is part of an installed app package" },
+    "known_publisher":     { "weight": 0.30, "text": "its publisher is already common on this computer" },
+    "update_like":         { "weight": 0.60, "text": "it looks like a normal update from the same publisher" }
+  },
+  "bands": { "medium": 30, "high": 60, "critical": 85 },
+  "min_incident_risk": 30,
+  "alert_risk": 60,
+  "confidence": {
+    "quality_event": 0.85,
+    "quality_resolved": 0.75,
+    "quality_unresolved": 0.45,
+    "corroboration_each": 0.10,
+    "corroboration_cap": 0.15,
+    "partial_sensor_penalty": 0.15,
+    "evidence_partial": 0.5,
+    "evidence_strong": 0.8
+  },
+  "titles": {
+    "Service": "A new Windows service appeared",
+    "ScheduledTask": "A new scheduled task appeared",
+    "Autorun": "A new program was set to start at sign-in",
+    "Startup": "A new item was added to the Startup folder",
+    "Executable": "A new program is running",
+    "Event": "Windows recorded a security event",
+    "Changed": "An existing item on this computer changed"
+  },
+  // A lone event names exactly what happened. Titles stay under 60 characters so a notification shows them whole.
+  "event_titles": {
+    "audit_policy_reduced": "Windows was told to record less",
+    "audit_policy_changed": "The audit policy was changed",
+    "audit_log_cleared": "The Security log was erased",
+    "system_log_cleared": "The System log was erased",
+    "launch_encoded_command": "A program started with a hidden command",
+    "launch_suspicious_command": "A program started like a downloader",
+    "launch_from_document_or_browser": "A document or browser started a hidden command",
+    "remote_logon": "Someone signed in by Remote Desktop",
+    "remote_logon_internet": "Someone signed in by Remote Desktop from the internet",
+    "network_logon_internet": "Someone signed in over the network from the internet",
+    "network_logon_lan": "Someone on your network signed in",
+    "reconnect_logon": "A session was reconnected from your network",
+    "reconnect_logon_internet": "A session was reconnected from the internet",
+    "failed_logon": "A sign-in attempt failed",
+    "logon_guessing": "Someone is guessing passwords",
+    "logon_after_failures": "A sign-in worked after repeated failures",
+    "explicit_credentials": "A program used another account's password",
+    "account_created": "A new account was created",
+    "account_enabled": "An account was turned on",
+    "account_disabled": "An account was turned off",
+    "account_deleted": "An account was deleted",
+    "password_reset": "An account's password was reset",
+    "group_member_added": "An account was added to a group",
+    "admin_group_member_added": "An account was made an administrator",
+    "account_lockout": "An account was locked out",
+    "time_changed": "The computer's clock was changed",
+    "audit_policy_strengthened": "Windows was told to record more",
+    "audit_policy_minor": "A minor audit setting was turned off",
+    "audit_policy_unchanged": "The audit policy was refreshed",
+    "launch_from_user_writable_path": "A program started from a writable folder"
+  },
+  // What each minor event means, in plain words, shown under Details. Written for someone who is not a security expert.
+  "event_meanings": {
+    "launch_suspicious_command": "A program was started with a long or script-style command line. Developer tools and automation (for example a coding assistant or a terminal) do this all the time, and so does some malware. On its own it is only recorded. It becomes an alert if the same program also sets itself to run automatically, or if a document or web page started it.",
+    "launch_encoded_command": "A program was started with a command written in a scrambled (encoded) form. Some legitimate software does this, and so does malware that wants to hide what it does. On its own it is only recorded.",
+    "launch_from_user_writable_path": "A program started from a folder that your own account can write to, such as AppData. Most apps you install for yourself (chat apps, coding tools, music players) run from there. Malware also favours those folders, so GhostFence keeps a note.",
+    "failed_logon": "Someone or something tried to sign in to this computer and the password or account was wrong. A single failure is normal (a typo). Many failures from one address in a few minutes become an alert.",
+    "network_logon_lan": "A computer on your own network signed in to this one, usually for file sharing. Normal if you use shared folders or printers.",
+    "reconnect_logon": "A session from another computer on your network was unlocked or reconnected.",
+    "explicit_credentials": "A program used another account's password to start something. Common with 'Run as' and some installers.",
+    "account_disabled": "A user account was turned off.",
+    "group_member_added": "An account was added to a group that is not Administrators.",
+    "audit_policy_strengthened": "Windows was told to record more than before. That is the safe direction.",
+    "audit_policy_minor": "A minor audit setting was turned off. The important ones (sign-ins, programs started, account and policy changes) are watched separately.",
+    "audit_policy_unchanged": "Windows refreshed its audit settings. Nothing is recorded differently."
+  },
+  "actions": {
+    "inspect_executable": "Open the file's folder and check where it came from and who made it.",
+    "inspect_service": "Look at the service's settings (Services app) and what file it starts.",
+    "inspect_task": "Look at the scheduled task's trigger and the program it runs (Task Scheduler).",
+    "inspect_autorun": "Check the Run entry or Startup item and the file it points at.",
+    "review_event_log": "Read the surrounding Windows event log entries around that time.",
+    "review_signins": "Open Event Viewer, then Windows Logs, then Security, and look at the sign-in entries (Event IDs 4624 and 4625) around this time. If you do not recognise the address or the account, change that account's password.",
+    "review_accounts": "Open Computer Management, then Local Users and Groups, and check the Users and the Administrators entries. If you do not recognise an account, disable it.",
+    "check_audit_policy": "Open an administrator command prompt and run: auditpol /get /category:* to see what Windows records.",
+    "export_incident": "Save this incident's evidence so it can be reviewed or shared."
+  },
+  // Regexes (case-insensitive) over a launch's command line. Only matching launches are kept from Sysmon's firehose.
+  "suspicious_commands": [
+    "downloadstring|downloadfile|invoke-webrequest|\\biwr\\b|net\\.webclient",
+    "invoke-expression|\\biex\\b|frombase64string",
+    "-(w|win|windowstyle)\\s+hidden",
+    "\\bcertutil(\\.exe)?\\b.*-urlcache",
+    "\\bbitsadmin(\\.exe)?\\b.*/transfer"
+  ],
+  // Programs that are shared infrastructure: many unrelated entries legitimately point at them,
+  // so they must never link incidents together.
+  "shared_hosts": [
+    "svchost.exe", "rundll32.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+    "mshta.exe", "regsvr32.exe", "msiexec.exe", "certutil.exe", "bitsadmin.exe", "wmic.exe", "conhost.exe"
+  ],
+  // Tools attackers commonly reuse ("living off the land").
+  "lolbins": [
+    "powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+    "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "wmic.exe"
+  ]
+}

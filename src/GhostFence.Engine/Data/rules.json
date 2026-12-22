@@ -1,0 +1,175 @@
+{
+  // Every rule needs >=1 positive and >=1 negative fixture; a rule whose fixtures fail does not load.
+  // Item fields: key, kind (finding|event), category, label (finding class or event action), reasons,
+  // exe_path, hash, user, t (seconds from an arbitrary start).
+  "rules": [
+    {
+      "id": "dropped_program_established_persistence",
+      "version": 1,
+      "title": "An unfamiliar program set itself to run automatically",
+      "steps": [
+        { "kind": "finding", "category": ["Executable"], "reasons_any": ["unsigned", "invalid_signature", "user_writable_path", "network_path"] },
+        { "kind": "finding", "category": ["Service", "ScheduledTask", "Autorun", "Startup"] }
+      ],
+      "join": ["exe_path"],
+      "within_seconds": 900,
+      "adds": { "id": "chain_program_then_persistence", "weight": 0.40, "text": "the same new program is running and also set itself to start automatically" },
+      "explanation": "A program that is new on this computer, and cannot be fully vouched for, is running and has also arranged to start again on its own. That pairing is how unwanted software usually keeps itself alive.",
+      "actions": ["inspect_executable", "inspect_autorun", "export_incident"],
+      "fixtures": [
+        { "name": "same file runs and persists", "expect": true, "items": [
+          { "key": "e", "kind": "finding", "category": "Executable", "label": "NewUnsigned", "reasons": ["unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUserWritable", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 60 } ] },
+        { "name": "different files do not chain", "expect": false, "items": [
+          { "key": "e", "kind": "finding", "category": "Executable", "label": "NewUnsigned", "reasons": ["unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewSigned", "reasons": ["persistence"], "exe_path": "C:\\Program Files\\App\\a.exe", "t": 60 } ] },
+        { "name": "too far apart", "expect": false, "items": [
+          { "key": "e", "kind": "finding", "category": "Executable", "label": "NewUnsigned", "reasons": ["unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Service", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 5000 } ] },
+        { "name": "a signed program in a normal place is not a trigger", "expect": false, "items": [
+          { "key": "e", "kind": "finding", "category": "Executable", "label": "NewSigned", "reasons": ["new_entity"], "exe_path": "C:\\Program Files\\App\\a.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Service", "label": "NewSigned", "reasons": ["persistence"], "exe_path": "C:\\Program Files\\App\\a.exe", "t": 10 } ] }
+      ]
+    },
+    {
+      "id": "audit_reduced_near_suspicious_change",
+      "version": 2,
+      "title": "Windows was told to record less near a suspicious change",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["audit_policy_reduced"] },
+        { "kind": "finding", "category": ["Executable", "Service", "ScheduledTask", "Autorun", "Startup"], "reasons_any": ["persistence", "invalid_signature", "network_path", "hijack_point"] }
+      ],
+      "within_seconds": 600,
+      "adds": { "id": "chain_audit_reduced", "weight": 0.30, "text": "Windows was told to record less close in time to this change" },
+      "explanation": "Case 1 of 3: Windows was told to record less (auditing was removed from a category) within ten minutes of something that persists, runs from another computer, or has a broken signature. Attackers do this so their next steps leave less trace.",
+      "actions": ["check_audit_policy", "review_event_log", "inspect_executable", "export_incident"],
+      "fixtures": [
+        { "name": "auditing reduced then an unsigned autorun", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_policy_reduced", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 300 } ] },
+        { "name": "a new unsigned program that only sits in a writable folder is not enough", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_policy_reduced", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Executable", "label": "NewUserWritable", "reasons": ["new_entity", "unsigned", "user_writable_path"], "exe_path": "C:\\Users\\bob\\tool.exe", "t": 300 } ] },
+        { "name": "auditing that was only added does not count", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_policy_strengthened", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 300 } ] },
+        { "name": "too far apart", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_policy_reduced", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 5000 } ] }
+      ]
+    },
+    {
+      "id": "record_erased_near_suspicious_change",
+      "version": 2,
+      "title": "The activity record was erased near a suspicious change",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["audit_log_cleared", "system_log_cleared"] },
+        { "kind": "finding", "category": ["Executable", "Service", "ScheduledTask", "Autorun", "Startup"], "reasons_any": ["persistence", "invalid_signature", "network_path", "hijack_point"] }
+      ],
+      "within_seconds": 1800,
+      "adds": { "id": "chain_record_erased", "weight": 0.30, "text": "the record of activity was erased close in time to this change" },
+      "explanation": "Case 2 of 3: a Windows log, the record of what happened on this computer, was erased within thirty minutes of something that persists, runs from another computer, or has a broken signature. Erasing the log removes the trail.",
+      "actions": ["review_event_log", "inspect_executable", "export_incident"],
+      "fixtures": [
+        { "name": "security log cleared then an unsigned autorun", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_log_cleared", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 300 } ] },
+        { "name": "a benign new program does not qualify", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "audit_log_cleared", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Executable", "label": "NewSigned", "reasons": ["new_entity"], "exe_path": "C:\\Program Files\\a.exe", "t": 300 } ] },
+        { "name": "a remote logon is not an erased record", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "remote_logon", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 300 } ] }
+      ]
+    },    {
+      "id": "remote_signin_then_persistence",
+      "version": 1,
+      "title": "Something set itself to run automatically right after a remote sign-in",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["remote_logon"] },
+        { "kind": "finding", "category": ["Service", "ScheduledTask", "Autorun", "Startup"], "reasons_any": ["persistence"] }
+      ],
+      "sequence": true,
+      "within_seconds": 900,
+      "adds": { "id": "chain_remote_logon_persistence", "weight": 0.35, "text": "it appeared shortly after someone signed in remotely" },
+      "explanation": "Someone signed in over Remote Desktop and, soon after, a new item was set to start automatically. If you did not do this, someone else may have.",
+      "actions": ["review_event_log", "inspect_autorun", "inspect_task", "export_incident"],
+      "fixtures": [
+        { "name": "logon then persistence", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "remote_logon", "user": "bob", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "ScheduledTask", "label": "NewSigned", "reasons": ["persistence"], "exe_path": "C:\\Tools\\t.exe", "t": 120 } ] },
+        { "name": "persistence before the logon is a different story", "expect": false, "items": [
+          { "key": "p", "kind": "finding", "category": "ScheduledTask", "label": "NewSigned", "reasons": ["persistence"], "exe_path": "C:\\Tools\\t.exe", "t": 0 },
+          { "key": "ev", "kind": "event", "category": "Event", "label": "remote_logon", "user": "bob", "t": 120 } ] }
+      ]
+    },
+    {
+      "id": "recording_reduced_then_record_erased",
+      "version": 2,
+      "title": "Windows was told to record less, then the record was erased",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["audit_policy_reduced"] },
+        { "kind": "event", "category": ["Event"], "label": ["audit_log_cleared", "system_log_cleared"] }
+      ],
+      "sequence": true,
+      "within_seconds": 1800,
+      "adds": { "id": "chain_cover_tracks", "weight": 0.40, "text": "Windows was told to record less and then the logs were erased, in that order" },
+      "explanation": "Cases 1 and 2 together: Windows was told to record less, and soon after a log was erased. That order matches an attempt to act unseen and then remove the trail.",
+      "actions": ["check_audit_policy", "review_event_log", "export_incident"],
+      "fixtures": [
+        { "name": "reduced then erased", "expect": true, "items": [
+          { "key": "a", "kind": "event", "category": "Event", "label": "audit_policy_reduced", "t": 0 },
+          { "key": "b", "kind": "event", "category": "Event", "label": "audit_log_cleared", "t": 600 } ] },
+        { "name": "erased then reduced is not this pattern", "expect": false, "items": [
+          { "key": "a", "kind": "event", "category": "Event", "label": "audit_log_cleared", "t": 0 },
+          { "key": "b", "kind": "event", "category": "Event", "label": "audit_policy_reduced", "t": 600 } ] }
+      ]
+    },    {
+      "id": "short_lived_launch_then_persistence",
+      "version": 1,
+      "title": "A suspicious program launch was followed by it setting itself to run automatically",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["launch_encoded_command", "launch_suspicious_command", "launch_from_user_writable_path"] },
+        { "kind": "finding", "category": ["Service", "ScheduledTask", "Autorun", "Startup"], "reasons_any": ["persistence"] }
+      ],
+      "join": ["exe_path"],
+      "within_seconds": 900,
+      "adds": { "id": "chain_launch_then_persistence", "weight": 0.35, "text": "the same program that was just launched suspiciously also set itself to start automatically" },
+      "explanation": "Process logging saw this program start in a suspicious way, and the same file then arranged to run again on its own. This catches programs that exit too quickly for a periodic scan to see.",
+      "actions": ["inspect_executable", "inspect_autorun", "review_event_log", "export_incident"],
+      "fixtures": [
+        { "name": "launch then autorun for the same file", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "launch_from_user_writable_path", "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 120 } ] },
+        { "name": "a different file is not the same program", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "launch_encoded_command", "exe_path": "C:\\Windows\\System32\\powershell.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 120 } ] },
+        { "name": "an ordinary event is not a suspicious launch", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "remote_logon", "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 120 } ] }
+      ]
+    },
+    {
+      "id": "service_install_confirmed_by_event_log",
+      "version": 1,
+      "title": "A new Windows service was installed",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["service_installed"] },
+        { "kind": "finding", "category": ["Service"] }
+      ],
+      "join": ["exe_path"],
+      "within_seconds": 300,
+      "confidence_bonus": 0.15,
+      "explanation": "The Windows event log independently recorded the installation of this service, which confirms what GhostFence saw in the service list.",
+      "actions": ["inspect_service", "export_incident"],
+      "fixtures": [
+        { "name": "event and service point at the same file", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "service_installed", "exe_path": "C:\\Users\\bob\\s.exe", "t": 0 },
+          { "key": "s", "kind": "finding", "category": "Service", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\Users\\bob\\s.exe", "t": 30 } ] },
+        { "name": "different files", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "service_installed", "exe_path": "C:\\a.exe", "t": 0 },
+          { "key": "s", "kind": "finding", "category": "Service", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\b.exe", "t": 30 } ] }
+      ]
+    }
+  ]
+}

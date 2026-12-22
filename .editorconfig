@@ -1,0 +1,3 @@
+# Fallback for new code. Local formatting rules take priority.
+[*.{py,js,jsx,ts,tsx,css,html,json,rs,go,java,cs,cpp,h}]
+insert_final_newline = true

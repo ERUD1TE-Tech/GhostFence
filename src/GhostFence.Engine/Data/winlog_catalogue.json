@@ -1,0 +1,1313 @@
+{
+ "source": "SigmaHQ/sigma rules/windows, Detection Rule License 1.1; only (log, event id, rule id, title, level) are used",
+ "events": [
+  {
+   "channel": "Application",
+   "id": 1,
+   "note": "Audit CVE Event",
+   "rules": [
+    "48d91a3a-2363-43ba-a456-ca71ac3da5c2"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 200,
+   "note": "Remote Access Tool - ScreenConnect Command Execution",
+   "rules": [
+    "076ebe48-cc05-4d8f-9d41-89245cd93a14"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 201,
+   "note": "Remote Access Tool - ScreenConnect File Transfer",
+   "rules": [
+    "5d19eb78-5b5b-4ef2-a9f0-4bfa94d58a13"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 216,
+   "note": "Ntdsutil Abuse",
+   "rules": [
+    "e6e88853-5f20-4c4a-8d26-cd469fd8d31f"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 325,
+   "note": "Ntdsutil Abuse",
+   "rules": [
+    "e6e88853-5f20-4c4a-8d26-cd469fd8d31f",
+    "94dc4390-6b7c-4784-8ffc-335334404650"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 326,
+   "note": "Ntdsutil Abuse",
+   "rules": [
+    "e6e88853-5f20-4c4a-8d26-cd469fd8d31f"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 327,
+   "note": "Ntdsutil Abuse",
+   "rules": [
+    "e6e88853-5f20-4c4a-8d26-cd469fd8d31f"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 524,
+   "note": "Backup Catalog Deleted",
+   "rules": [
+    "9703792d-fd9a-456d-a672-ff92efe4806a"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 865,
+   "note": "Restricted Software Access By SRP",
+   "rules": [
+    "b4c8da4a-1c12-46b0-8a2b-0a8521d03442"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 866,
+   "note": "Restricted Software Access By SRP",
+   "rules": [
+    "b4c8da4a-1c12-46b0-8a2b-0a8521d03442"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 867,
+   "note": "Restricted Software Access By SRP",
+   "rules": [
+    "b4c8da4a-1c12-46b0-8a2b-0a8521d03442"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 868,
+   "note": "Restricted Software Access By SRP",
+   "rules": [
+    "b4c8da4a-1c12-46b0-8a2b-0a8521d03442"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 882,
+   "note": "Restricted Software Access By SRP",
+   "rules": [
+    "b4c8da4a-1c12-46b0-8a2b-0a8521d03442"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1000,
+   "note": "LSASS Process Crashed - Application",
+   "rules": [
+    "a18e0862-127b-43ca-be12-1a542c75c7c5",
+    "545a5da6-f103-4919-a519-e9aec1026ee4"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1001,
+   "note": "Microsoft Malware Protection Engine Crash - WER",
+   "rules": [
+    "6c82cf5c-090d-4d57-9188-533577631108"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1033,
+   "note": "Atera Agent Installation",
+   "rules": [
+    "87261fb2-69d0-42fe-b9de-88c6b5f65a43"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1034,
+   "note": "Application Uninstalled",
+   "rules": [
+    "570ae5ec-33dc-427c-b815-db86228ad43e"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1040,
+   "note": "MSI Installation From Suspicious Locations",
+   "rules": [
+    "c7c8aa1c-5aff-408e-828b-998e3620b341",
+    "5594e67a-7f92-4a04-b65d-1a42fd824a60"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 1042,
+   "note": "MSI Installation From Suspicious Locations",
+   "rules": [
+    "c7c8aa1c-5aff-408e-828b-998e3620b341",
+    "5594e67a-7f92-4a04-b65d-1a42fd824a60"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 11724,
+   "note": "Application Uninstalled",
+   "rules": [
+    "570ae5ec-33dc-427c-b815-db86228ad43e"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 15457,
+   "note": "MSSQL XPCmdshell Option Change",
+   "rules": [
+    "d08dd86f-681e-4a00-a92c-1db218754417"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 18456,
+   "note": "MSSQL Server Failed Logon",
+   "rules": [
+    "218d2855-2bba-4f61-9c85-81d0ea63ac71",
+    "ebfe73c2-5bc9-4ed9-aaa8-8b54b2b4777d"
+   ]
+  },
+  {
+   "channel": "Application",
+   "id": 33205,
+   "note": "MSSQL Add Account To Sysadmin Role",
+   "rules": [
+    "08200f85-2678-463e-9c32-88dce2f073d1",
+    "00321fee-ca72-4cce-b011-5415af3b9960",
+    "350dfb37-3706-4cdc-9e2e-5e24bc3a46df"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8003,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8004,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8006,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8007,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8021,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8022,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8024,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/EXE and DLL",
+   "id": 8025,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8003,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8004,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8006,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8007,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8021,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8022,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8024,
+   "note": "AppLocker Application Would Have Been Blocked",
+   "rules": [
+    "557e3bd3-7f21-495d-8d50-7c8bdfb8041c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppLocker/MSI and Script",
+   "id": 8025,
+   "note": "AppLocker Prevented Application or Script from Running",
+   "rules": [
+    "401e5d00-b944-11ea-8f9a-00163ecd60ae"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppModel-Runtime/Admin",
+   "id": 201,
+   "note": "Sysinternals Tools AppX Versions Execution",
+   "rules": [
+    "d29a20b2-be4b-4827-81f2-3d8a59eab5fc"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 400,
+   "note": "Windows AppX Deployment Full Trust Package Installation",
+   "rules": [
+    "e54279c7-4910-4e2c-902c-c56a25b549f6",
+    "09d3b48b-be17-47f5-bf4e-94e7e75d09ce"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 401,
+   "note": "AppX Package Deployment Failed Due to Signing Requirements",
+   "rules": [
+    "898d5fc9-fbc3-43de-93ad-38e97237c344",
+    "09d3b48b-be17-47f5-bf4e-94e7e75d09ce"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 412,
+   "note": "Deployment AppX Package Was Blocked By AppLocker",
+   "rules": [
+    "6ae53108-c3a0-4bee-8f45-c7591a2c337f"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 441,
+   "note": "Deployment Of The AppX Package Was Blocked By The Policy",
+   "rules": [
+    "e021bbb5-407f-41f5-9dc9-1864c45a7a51"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 442,
+   "note": "Deployment Of The AppX Package Was Blocked By The Policy",
+   "rules": [
+    "e021bbb5-407f-41f5-9dc9-1864c45a7a51"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 453,
+   "note": "Deployment Of The AppX Package Was Blocked By The Policy",
+   "rules": [
+    "e021bbb5-407f-41f5-9dc9-1864c45a7a51"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 454,
+   "note": "Deployment Of The AppX Package Was Blocked By The Policy",
+   "rules": [
+    "e021bbb5-407f-41f5-9dc9-1864c45a7a51"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 603,
+   "note": "Windows AppX Deployment Unsigned Package Installation",
+   "rules": [
+    "9a025188-6f2d-42f8-bb2f-d3a83d24a5af"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppXDeploymentServer/Operational",
+   "id": 854,
+   "note": "Remote AppX Package Downloaded from File Sharing or CDN Domain",
+   "rules": [
+    "8b48ad89-10d8-4382-a546-50588c410f0d",
+    "5cdeaf3d-1489-477c-95ab-c318559fc051",
+    "c977cb50-3dff-4a9f-b873-9290f56132f1"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-AppxPackaging/Operational",
+   "id": 157,
+   "note": "Suspicious Digital Signature Of AppX Package",
+   "rules": [
+    "b5aa7d60-c17e-4538-97de-09029d6cd76b"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Bits-Client/Operational",
+   "id": 3,
+   "note": "New BITS Job Created Via Bitsadmin",
+   "rules": [
+    "1ff315dc-2a3a-4b71-8dde-873818d25d39",
+    "fe3a2d49-f255-4d10-935c-bda7391108eb"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Bits-Client/Operational",
+   "id": 16403,
+   "note": "BITS Transfer Job Downloading File Potential Suspicious Extension",
+   "rules": [
+    "b85e5894-9b19-4d86-8c87-a2f3b81f0521",
+    "d635249d-86b5-4dad-a8c7-d7272b788586",
+    "90f138c1-f578-4ac3-8c49-eecfd847c8b7"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CAPI2/Operational",
+   "id": 70,
+   "note": "Certificate Private Key Acquired",
+   "rules": [
+    "e2b5163d-7deb-4566-9af3-40afea6858c3"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CertificateServicesClient-Lifecycle-System/Operational",
+   "id": 1007,
+   "note": "Certificate Exported From Local Certificate Store",
+   "rules": [
+    "58c0bff0-40a0-46e8-b5e8-b734b84d2017"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3001,
+   "note": "CodeIntegrity - Unsigned Kernel Module Loaded",
+   "rules": [
+    "951f8d29-f2f6-48a7-859f-0673ff105e6f"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3021,
+   "note": "CodeIntegrity - Revoked Kernel Driver Loaded",
+   "rules": [
+    "320fccbf-5e32-4101-82b8-2679c5f007c6"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3022,
+   "note": "CodeIntegrity - Revoked Kernel Driver Loaded",
+   "rules": [
+    "320fccbf-5e32-4101-82b8-2679c5f007c6"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3023,
+   "note": "CodeIntegrity - Blocked Driver Load With Revoked Certificate",
+   "rules": [
+    "9b72b82d-f1c5-4632-b589-187159bc6ec1"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3032,
+   "note": "CodeIntegrity - Revoked Image Loaded",
+   "rules": [
+    "881b7725-47cc-4055-8000-425823344c59"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3033,
+   "note": "CodeIntegrity - Unmet Signing Level Requirements By File Under Validation",
+   "rules": [
+    "f8931561-97f5-4c46-907f-0a4a592e47a7"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3034,
+   "note": "CodeIntegrity - Unmet Signing Level Requirements By File Under Validation",
+   "rules": [
+    "f8931561-97f5-4c46-907f-0a4a592e47a7"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3035,
+   "note": "CodeIntegrity - Revoked Image Loaded",
+   "rules": [
+    "881b7725-47cc-4055-8000-425823344c59"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3036,
+   "note": "CodeIntegrity - Blocked Image Load With Revoked Certificate",
+   "rules": [
+    "6f156c48-3894-4952-baf0-16193e9067d2"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3037,
+   "note": "CodeIntegrity - Unsigned Image Loaded",
+   "rules": [
+    "c92c24e7-f595-493f-9c98-53d5142f5c18"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3077,
+   "note": "CodeIntegrity - Blocked Image/Driver Load For Policy Violation",
+   "rules": [
+    "e4be5675-4a53-426a-8c81-a8bb2387e947"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3082,
+   "note": "CodeIntegrity - Unmet WHQL Requirements For Loaded Kernel Module",
+   "rules": [
+    "2f8cd7a0-9d5a-4f62-9f8b-2c951aa0dd1f"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3083,
+   "note": "CodeIntegrity - Unmet WHQL Requirements For Loaded Kernel Module",
+   "rules": [
+    "2f8cd7a0-9d5a-4f62-9f8b-2c951aa0dd1f"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-CodeIntegrity/Operational",
+   "id": 3104,
+   "note": "CodeIntegrity - Disallowed File For Protected Processes Has Been Blocked",
+   "rules": [
+    "5daf11c3-022b-4969-adb9-365e6c078c7c"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-DriverFrameworks-UserMode/Operational",
+   "id": 2003,
+   "note": "USB Device Plugged",
+   "rules": [
+    "1a4bd6e3-4c6e-405d-a9a3-53a116e341d4"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-DriverFrameworks-UserMode/Operational",
+   "id": 2100,
+   "note": "USB Device Plugged",
+   "rules": [
+    "1a4bd6e3-4c6e-405d-a9a3-53a116e341d4"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-DriverFrameworks-UserMode/Operational",
+   "id": 2102,
+   "note": "USB Device Plugged",
+   "rules": [
+    "1a4bd6e3-4c6e-405d-a9a3-53a116e341d4"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-LSA/Operational",
+   "id": 300,
+   "note": "Standard User In High Privileged Group",
+   "rules": [
+    "7ac407cc-0f48-4328-aede-de1d2e6fef41"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-NTLM/Operational",
+   "id": 8001,
+   "note": "Potential Remote Desktop Connection to Non-Domain Host",
+   "rules": [
+    "ce5678bb-b9aa-4fb5-be4b-e57f686256ad"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-NTLM/Operational",
+   "id": 8002,
+   "note": "NTLM Logon",
+   "rules": [
+    "98c3bcf1-56f2-49dc-9d8d-c66cf190238b"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-NTLM/Operational",
+   "id": 8004,
+   "note": "NTLM Brute Force",
+   "rules": [
+    "9c8acf1a-cbf9-4db6-b63c-74baabe03e59"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-PowerShell/Operational",
+   "id": 4103,
+   "note": "Potential Active Directory Enumeration Using AD Module - PsModule",
+   "rules": [
+    "74176142-4684-4d8a-8b0a-713257e7df8e",
+    "64e8e417-c19a-475a-8d19-98ea705394cc",
+    "8d31a8ce-46b5-4dd6-bdc3-680931f1db86"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-PowerShell/Operational",
+   "id": 4104,
+   "note": "AADInternals PowerShell Cmdlets Execution - PsScript",
+   "rules": [
+    "91e69562-2426-42ce-a647-711b8152ced6",
+    "fc028194-969d-4122-8abe-0470d5b8f12f",
+    "9e620995-f2d8-4630-8430-4afd89f77604"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-SMBServer/Connectivity",
+   "id": 4000,
+   "note": "Unsigned or Unencrypted SMB Connection to Share Established",
+   "rules": [
+    "8d91f6e4-9f3b-4c21-ae41-2c5b7d9f7a12"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Security-Mitigations/Kernel Mode",
+   "id": 11,
+   "note": "Microsoft Defender Blocked from Loading Unsigned DLL",
+   "rules": [
+    "0b0ea3cc-99c8-4730-9c53-45deee2a4c86",
+    "8289bf8c-4aca-4f5a-9db3-dc3d7afe5c10"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Security-Mitigations/Kernel Mode",
+   "id": 12,
+   "note": "Microsoft Defender Blocked from Loading Unsigned DLL",
+   "rules": [
+    "0b0ea3cc-99c8-4730-9c53-45deee2a4c86",
+    "8289bf8c-4aca-4f5a-9db3-dc3d7afe5c10"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Security-Mitigations/User Mode",
+   "id": 11,
+   "note": "Microsoft Defender Blocked from Loading Unsigned DLL",
+   "rules": [
+    "0b0ea3cc-99c8-4730-9c53-45deee2a4c86",
+    "8289bf8c-4aca-4f5a-9db3-dc3d7afe5c10"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Security-Mitigations/User Mode",
+   "id": 12,
+   "note": "Microsoft Defender Blocked from Loading Unsigned DLL",
+   "rules": [
+    "0b0ea3cc-99c8-4730-9c53-45deee2a4c86",
+    "8289bf8c-4aca-4f5a-9db3-dc3d7afe5c10"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-Shell-Core/Operational",
+   "id": 28115,
+   "note": "Suspicious Application Installed",
+   "rules": [
+    "83c161b6-ca67-4f33-8ad0-644a0737cf07"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-SmbClient/Security",
+   "id": 31017,
+   "note": "Suspicious Rejected SMB Guest Logon From IP",
+   "rules": [
+    "71886b70-d7b4-4dbf-acce-87d2ca135262"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-TaskScheduler/Operational",
+   "id": 129,
+   "note": "Scheduled Task Executed From A Suspicious Location",
+   "rules": [
+    "424273ea-7cf8-43a6-b712-375f925e481f",
+    "f0767f15-0fb3-44b9-851e-e8d9a6d0005d"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-TaskScheduler/Operational",
+   "id": 142,
+   "note": "Important Scheduled Task Deleted or Disabled",
+   "rules": [
+    "9e3cb244-bdb8-4632-8c90-6079c8f4f16d"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+   "id": 21,
+   "note": "Ngrok Usage with Remote Desktop Service",
+   "rules": [
+    "64d51a51-32a6-49f0-9f3d-17e34d640272"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-WMI-Activity/Operational",
+   "id": 5858,
+   "note": "Failed Event Log Clear Via WMI NTEventLogFile ClearEventLog",
+   "rules": [
+    "d4f1a2b3-7c8e-4d5f-b6a9-1e0c2d3f4e5b"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-WMI-Activity/Operational",
+   "id": 5859,
+   "note": "WMI Persistence",
+   "rules": [
+    "0b7889b4-5577-4521-a60a-3376ee7f9f7b"
+   ]
+  },
+  {
+   "channel": "Microsoft-Windows-WMI-Activity/Operational",
+   "id": 5861,
+   "note": "WMI Persistence",
+   "rules": [
+    "0b7889b4-5577-4521-a60a-3376ee7f9f7b"
+   ]
+  },
+  {
+   "channel": "OpenSSH/Operational",
+   "id": 4,
+   "note": "OpenSSH Server Listening On Socket",
+   "rules": [
+    "3ce8e9a4-bc61-4c9b-8e69-d7e2492a8781"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 517,
+   "note": "Security Eventlog Cleared",
+   "rules": [
+    "d99b79d2-0a6f-4f46-ad8b-260b6e17f982"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 632,
+   "note": "A Member Was Added to a Security-Enabled Global Group",
+   "rules": [
+    "c43c26be-2e87-46c7-8661-284588c5a53e"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 633,
+   "note": "A Member Was Removed From a Security-Enabled Global Group",
+   "rules": [
+    "02c39d30-02b5-45d2-b435-8aebfe5a8629"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 634,
+   "note": "A Security-Enabled Global Group Was Deleted",
+   "rules": [
+    "b237c54b-0f15-4612-a819-44b735e0de27"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 675,
+   "note": "Kerberos Manipulation",
+   "rules": [
+    "f7644214-0eb0-4ace-9455-331ec4c09253"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4611,
+   "note": "Register new Logon Process by Rubeus",
+   "rules": [
+    "12e6d621-194f-4f59-90cc-1959e21e69f7"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4634,
+   "note": "User Logoff Event",
+   "rules": [
+    "0badd08f-c6a3-4630-90d3-6875cca440be"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4647,
+   "note": "User Logoff Event",
+   "rules": [
+    "0badd08f-c6a3-4630-90d3-6875cca440be"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4649,
+   "note": "Replay Attack Detected",
+   "rules": [
+    "5a44727c-3b85-4713-8c44-4401d5499629"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4692,
+   "note": "DPAPI Domain Master Key Backup Attempt",
+   "rules": [
+    "39a94fd1-8c9a-4ff6-bf22-c058762f8014"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4701,
+   "note": "Important Scheduled Task Deleted/Disabled",
+   "rules": [
+    "7595ba94-cf3b-4471-aa03-4f6baa9e5fad"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4704,
+   "note": "Enabled User Right in AD to Control User Objects",
+   "rules": [
+    "311b6ce2-7890-4383-a8c2-663a9f6b43cd"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4706,
+   "note": "A New Trust Was Created To A Domain",
+   "rules": [
+    "0255a820-e564-4e40-af2b-6ac61160335c"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4728,
+   "note": "A Member Was Added to a Security-Enabled Global Group",
+   "rules": [
+    "c43c26be-2e87-46c7-8661-284588c5a53e"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4729,
+   "note": "A Member Was Removed From a Security-Enabled Global Group",
+   "rules": [
+    "02c39d30-02b5-45d2-b435-8aebfe5a8629"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4730,
+   "note": "A Security-Enabled Global Group Was Deleted",
+   "rules": [
+    "b237c54b-0f15-4612-a819-44b735e0de27"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4738,
+   "note": "Active Directory User Backdoors",
+   "rules": [
+    "300bac00-e041-4ee2-9c36-e262656a6ecc",
+    "f6de9536-0441-4b3f-a646-f4e00f300ffd",
+    "2632954e-db1c-49cb-9936-67d1ef1d17d2"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4741,
+   "note": "Add or Remove Computer from DC",
+   "rules": [
+    "20d96d95-5a20-4cf1-a483-f3bda8a7c037"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4742,
+   "note": "Possible DC Shadow Attack",
+   "rules": [
+    "32e19d25-4aed-4860-a55a-be99cb0bf7ed"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4743,
+   "note": "Add or Remove Computer from DC",
+   "rules": [
+    "20d96d95-5a20-4cf1-a483-f3bda8a7c037"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4765,
+   "note": "Addition of SID History to Active Directory Object",
+   "rules": [
+    "2632954e-db1c-49cb-9936-67d1ef1d17d2"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4766,
+   "note": "Addition of SID History to Active Directory Object",
+   "rules": [
+    "2632954e-db1c-49cb-9936-67d1ef1d17d2"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4771,
+   "note": "Kerberos Manipulation",
+   "rules": [
+    "f7644214-0eb0-4ace-9455-331ec4c09253"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4781,
+   "note": "New or Renamed User Account with '$' Character",
+   "rules": [
+    "cfeed607-6aa4-4bbd-9627-b637deb723c8"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4794,
+   "note": "Password Change on Directory Service Restore Mode (DSRM) Account",
+   "rules": [
+    "53ad8e36-f573-46bf-97e4-15ba5bf4bb51"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4800,
+   "note": "Locked Workstation",
+   "rules": [
+    "411742ad-89b0-49cb-a7b0-3971b5c1e0a4"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4825,
+   "note": "Denied Access To Remote Desktop",
+   "rules": [
+    "8e5c03fa-b7f0-11ea-b242-07e0576828d9"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4898,
+   "note": "ADCS Certificate Template Configuration Vulnerability",
+   "rules": [
+    "5ee3a654-372f-11ec-8d3d-0242ac130003",
+    "bfbd3291-de87-4b7c-88a2-d6a5deb28668"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4899,
+   "note": "ADCS Certificate Template Configuration Vulnerability",
+   "rules": [
+    "5ee3a654-372f-11ec-8d3d-0242ac130003",
+    "bfbd3291-de87-4b7c-88a2-d6a5deb28668"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4904,
+   "note": "VSSAudit Security Event Source Registration",
+   "rules": [
+    "e9faba72-4974-4ab2-a4c5-46e25ad59e9b"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 4905,
+   "note": "VSSAudit Security Event Source Registration",
+   "rules": [
+    "e9faba72-4974-4ab2-a4c5-46e25ad59e9b"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 5038,
+   "note": "Failed Code Integrity Checks",
+   "rules": [
+    "470ec5fa-7b4e-4071-b200-4c753100f49b"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 5137,
+   "note": "Potential Kerberos Coercion by Spoofing SPNs via DNS Manipulation",
+   "rules": [
+    "b07e58cf-cacc-4135-8473-ccb2eba63dd2"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 5379,
+   "note": "Password Protected ZIP File Opened",
+   "rules": [
+    "00ba9da1-b510-4f6b-b258-8d338836180f",
+    "54f0434b-726f-48a1-b2aa-067df14516e4",
+    "571498c8-908e-40b4-910b-d2369159a3da"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 5441,
+   "note": "HackTool - EDRSilencer Execution - Filter Added",
+   "rules": [
+    "98054878-5eab-434c-85d4-72d4e5a3361b"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 5449,
+   "note": "HackTool - NoFilter Execution",
+   "rules": [
+    "7b14c76a-c602-4ae6-9717-eff868153fc0"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 6281,
+   "note": "Failed Code Integrity Checks",
+   "rules": [
+    "470ec5fa-7b4e-4071-b200-4c753100f49b"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 6416,
+   "note": "External Disk Drive Or USB Storage Device Was Recognized By The System",
+   "rules": [
+    "f69a87ea-955e-4fb4-adb2-bb9fd6685632"
+   ]
+  },
+  {
+   "channel": "Security",
+   "id": 6423,
+   "note": "Device Installation Blocked",
+   "rules": [
+    "c9eb55c3-b468-40ab-9089-db2862e42137"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 16,
+   "note": "No Suitable Encryption Key Found For Generating Kerberos Ticket",
+   "rules": [
+    "b1e0b3f5-b62e-41be-886a-daffde446ad4",
+    "39f919f3-980b-4e6f-a975-8af7e507ef2b",
+    "13cfeb75-9e33-4d04-b0f7-ab8faaa95a59"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 20,
+   "note": "Windows Update Error",
+   "rules": [
+    "13cfeb75-9e33-4d04-b0f7-ab8faaa95a59"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 24,
+   "note": "Windows Update Error",
+   "rules": [
+    "13cfeb75-9e33-4d04-b0f7-ab8faaa95a59"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 26,
+   "note": "Sysmon Application Crashed",
+   "rules": [
+    "4d7f1827-1637-4def-8d8a-fd254f9454df"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 27,
+   "note": "No Suitable Encryption Key Found For Generating Kerberos Ticket",
+   "rules": [
+    "b1e0b3f5-b62e-41be-886a-daffde446ad4"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 39,
+   "note": "Certificate Use With No Strong Mapping",
+   "rules": [
+    "993c2665-e6ef-40e3-a62a-e1a97686af79"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 41,
+   "note": "Certificate Use With No Strong Mapping",
+   "rules": [
+    "993c2665-e6ef-40e3-a62a-e1a97686af79"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 53,
+   "note": "Active Directory Certificate Services Denied Certificate Enrollment Request",
+   "rules": [
+    "994bfd6d-0a2e-481e-a861-934069fcf5f5"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 55,
+   "note": "NTFS Vulnerability Exploitation",
+   "rules": [
+    "f14719ce-d3ab-4e25-9ce6-2899092260b0"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 98,
+   "note": "Volume Shadow Copy Mount",
+   "rules": [
+    "f512acbf-e662-4903-843e-97ce4652b740"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 213,
+   "note": "Windows Update Error",
+   "rules": [
+    "13cfeb75-9e33-4d04-b0f7-ab8faaa95a59"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 217,
+   "note": "Windows Update Error",
+   "rules": [
+    "13cfeb75-9e33-4d04-b0f7-ab8faaa95a59"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 1001,
+   "note": "Crash Dump Created By Operating System",
+   "rules": [
+    "882fbe50-d8d7-4e29-ae80-0648a8556866"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 1031,
+   "note": "DHCP Server Error Failed Loading the CallOut DLL",
+   "rules": [
+    "75edd3fd-7146-48e5-9848-3013d7f0282c"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 1032,
+   "note": "DHCP Server Error Failed Loading the CallOut DLL",
+   "rules": [
+    "75edd3fd-7146-48e5-9848-3013d7f0282c"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 1033,
+   "note": "DHCP Server Loaded the CallOut DLL",
+   "rules": [
+    "13fc89a9-971e-4ca6-b9dc-aa53a445bf40"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 1034,
+   "note": "DHCP Server Error Failed Loading the CallOut DLL",
+   "rules": [
+    "75edd3fd-7146-48e5-9848-3013d7f0282c"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 4100,
+   "note": "ISATAP Router Address Was Set",
+   "rules": [
+    "d22df9cd-2aee-4089-93c7-9dc4eae77f2c"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 5723,
+   "note": "Zerologon Exploitation Using Well-known Tools",
+   "rules": [
+    "18f37338-b9bd-4117-a039-280c81f7a596"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 5805,
+   "note": "Zerologon Exploitation Using Well-known Tools",
+   "rules": [
+    "18f37338-b9bd-4117-a039-280c81f7a596"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 5829,
+   "note": "Vulnerable Netlogon Secure Channel Connection Allowed",
+   "rules": [
+    "a0cb7110-edf0-47a4-9177-541a4083128a"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 6038,
+   "note": "NTLMv1 Logon Between Client and Server",
+   "rules": [
+    "e9d4ab66-a532-4ef7-a502-66a9e4a34f5d"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 6039,
+   "note": "NTLMv1 Logon Between Client and Server",
+   "rules": [
+    "e9d4ab66-a532-4ef7-a502-66a9e4a34f5d"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 7023,
+   "note": "Windows Service Terminated With Error",
+   "rules": [
+    "acfa2210-0d71-4eeb-b477-afab494d596c",
+    "d6b5520d-3934-48b4-928c-2aa3f92d6963"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 7034,
+   "note": "Important Windows Service Terminated Unexpectedly",
+   "rules": [
+    "56abae0c-6212-4b97-adc0-0b559bb950c3"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 7036,
+   "note": "Windows Defender Threat Detection Service Disabled",
+   "rules": [
+    "6c0a7755-6d31-44fa-80e1-133e57752680",
+    "d26ce60c-2151-403c-9a42-49420d87b5e4",
+    "1a31b18a-f00c-4061-9900-f735b96c99fc"
+   ]
+  },
+  {
+   "channel": "System",
+   "id": 10001,
+   "note": "Local Privilege Escalation Indicator TabTip",
+   "rules": [
+    "bc2e25ed-b92b-4daa-b074-b502bdd1982b"
+   ]
+  },
+  {
+   "channel": "Windows PowerShell",
+   "id": 400,
+   "note": "Nslookup PowerShell Download Cradle",
+   "rules": [
+    "999bff6d-dc15-44c9-9f5c-e1051bfc86e1",
+    "87df9ee1-5416-453a-8a08-e8d4a51e9ce1",
+    "6331d09b-4785-4c13-980f-f96661356249"
+   ]
+  },
+  {
+   "channel": "Windows PowerShell",
+   "id": 600,
+   "note": "Tamper Windows Defender - PSClassic",
+   "rules": [
+    "ec19ebab-72dc-40e1-9728-4c0b805d722c"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>ghostfence.ico</ApplicationIcon>
+    <!-- Windows titles a notification with the exe's file description, which defaults to the assembly name ("GhostFence.App"). -->
+    <AssemblyTitle>GHOST FENCE</AssemblyTitle>
+    <Product>GHOST FENCE</Product>
+    <!-- The solution runs culture-free to keep the monitor small; a window cannot: WPF needs real cultures to shape some fonts and it
+         shows dates and numbers to a person. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF is the UI; WinForms is here only for the tray icon, so its names stay behind an alias. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="ghostfence.ico" />
+    <Resource Include="emblem.png" />
+    <!-- The window's theme : the background and its two fonts; see Fonts\NOTICE.txt. -->
+    <Resource Include="wallpaper.jpg" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GhostFence.Client\GhostFence.Client.csproj" />
+  </ItemGroup>
+</Project>
