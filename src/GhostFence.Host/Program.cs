@@ -54,7 +54,7 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
         var dbPath = Path.Combine(dir, "ghostfence.db");
         using var store = new Store(dbPath);
         Diag.Record(store, "info", "host", "start", $"pid {Environment.ProcessId}, service={service}, data {dir}", DateTime.UtcNow);
-        var fi = new FileInspector(store);
+        var fi = new FileInspector(store, maxDuty: 0.25);   // hash + signature work may use at most a quarter of one core, even on a cold cache
         // As a service "the current user" is SYSTEM, so the autorun sensor reads every signed-in person's keys and every person's Startup folder instead.
         var autorun = new AutorunSensor(fi, service ? new UserProfiles() : null);
         var sensors = new Dictionary<Area, ISensor>
@@ -98,8 +98,9 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
         // The first read is the snapshot. Later it is only moved by an audit-policy event, so a change made while the service was down is still
         // compared with the old state when its event is caught up.
         if (!AuditState.HasSnapshot(store)) _ = AuditState.Refresh(store, DateTime.UtcNow);
+        events.Current = Settings.Read(store, DateTime.UtcNow);
         events.Start();
-        events.CatchUp(ch => pipeline.LastSeen(ch, DateTime.UtcNow));
+        events.CatchUp(pipeline, DateTime.UtcNow);
         log.LogInformation("GhostFence monitoring (data: {Dir}).", dir);
 
         var failures = 0;
@@ -112,6 +113,7 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
             try
             {
                 var decided = bus.RunCommands(store);   // decisions first: a person is waiting on them
+                events.Current = Settings.Read(store, now);   // feature switches take effect here; a snooze that has ended is noticed here too
                 broker.Sweep(inline);                    // abandoned previews get their "expired" row within about a heartbeat
                 // Liveness + memory trend, at least every heartbeat: "service is Running" must not be mistaken for "monitoring".
                 if (batch.Areas != Area.None) cycles++;
@@ -121,7 +123,10 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
                 foreach (var (name, status, detail) in batch.Health) pipeline.Health(name, status, detail, now);
                 if (bus.DroppedEvents > 0) pipeline.Health("bus", "degraded", $"dropped {bus.DroppedEvents} events", now);
                 var sw = Stopwatch.StartNew();
-                foreach (var e in batch.Events) pipeline.Ingest(e, now);
+                // Health is already written above, so a failing ingest cannot hide it. Drops are recorded as gaps before the events that survived.
+                foreach (var g in batch.Gaps ?? [])
+                    pipeline.RecordGap(g.Channel, "bus_overflow", g.FromRecord > 0 ? g.FromRecord : null, g.ToRecord > 0 ? g.ToRecord : null, g.FromTime, g.ToTime, g.Lost, now);
+                pipeline.IngestBatch(batch.Events, batch.Skips, now);   // chunks of 500, each one transaction
                 var cycleStart = sw.ElapsedMilliseconds;
                 if (batch.Areas != Area.None) pipeline.Cycle(batch.Areas, now);
                 // Adaptive cap on the dominant cost: at least 20 s between process rescans, and 60x the last one's duration on a slow machine.

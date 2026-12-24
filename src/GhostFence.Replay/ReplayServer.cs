@@ -9,7 +9,7 @@ namespace GhostFence.Replay;
 /// <summary>
 /// A scenario: what the monitor says over time. Each step replaces the answers from <c>at_ms</c> after the server starts (or
 /// when a test calls <see cref="ReplayServer.Jump"/>); <c>status.revision</c> in a step is what <c>events.wait</c> watches.
-/// The faults: slow replies (delay_ms), a connection dropped mid-stream (drop_after_ms), an
+/// The faults are the failure matrix of docs/FRONTEND_BUILD_PHASES.md F2: slow replies (delay_ms), a connection dropped mid-stream (drop_after_ms), an
 /// incompatible protocol. "Service down" is simply no server; "access denied" is a client seam test (a pipe ACL is not fakeable here).
 /// </summary>
 public sealed class Scenario
@@ -104,6 +104,12 @@ public sealed class ReplayServer(string pipeName, Scenario scenario)
             object? result;
             if (method == "events.wait") result = await Wait(req["params"]?["since"]?.GetValue<long>() ?? 0, req["params"]?["timeout_ms"]?.GetValue<int>() ?? 30_000, ct);
             else if (scenario.Steps[Current].Errors.TryGetValue(method, out var err)) return Error(id, err.Code, err.Message, err.Reason);
+            else if (method is "settings.get" or "settings.set" or "settings.preview" && Settings() is { } settings)
+            {
+                var (value, refusal) = SettingsCall(method, settings, req["params"] as JsonObject);
+                if (refusal is { } r) return Error(id, "refused", r.Message, r.Reason);
+                result = value;
+            }
             else if (scenario.Steps[Current].Results.TryGetValue(method, out var node)) result = node?.DeepClone();
             else return Error(id, "unknown_method", $"Unknown method '{method}'.");
             return new JsonObject { ["v"] = 1, ["id"] = id?.DeepClone(), ["ok"] = true, ["result"] = JsonSerializer.SerializeToNode(result) }.ToJsonString();
@@ -111,6 +117,101 @@ public sealed class ReplayServer(string pipeName, Scenario scenario)
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return Error(id, "bad_request", "Invalid request."); }
     }
 
+    // ---- settings: the one stateful method. The first step that has "settings.get" seeds it. It follows the real contract: stored keys ("feature.x",
+    // "on"/"off"), compare-and-swap ("expected"), a history line per change, "locked" for core rows, and a change that lowers protection (a lower level, a
+    // feature off, a snooze) is refused with "confirm_required" until "settings.preview" has given a nonce that "settings.set" then carries. An Errors entry still wins.
+    private JsonObject? _settings;
+    private readonly Dictionary<string, (JsonObject Patch, string Hash)> _pending = [];
+    private readonly object _settingsLock = new();
+
+    private JsonObject? Settings()
+    {
+        lock (_settingsLock)
+            return _settings ??= scenario.Steps.Select(s => s.Results.GetValueOrDefault("settings.get")).OfType<JsonObject>().FirstOrDefault()?.DeepClone() as JsonObject;
+    }
+
+    private static string Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+
+    private static string ValueOf(JsonObject s, string key) =>
+        key.StartsWith("feature.", StringComparison.Ordinal)
+            ? s["features"] is JsonArray fs && fs.OfType<JsonObject>().FirstOrDefault(f => Text(f["key"]) == key) is { } f ? Text(f["state"]) : ""
+            : Text(s[key]);
+
+    private static readonly string[] Levels = ["quiet", "balanced", "thorough"];
+
+    /// <summary>The real changes a patch would make, or the refusal.</summary>
+    private static (List<(string Key, string Old, string New)>? Changes, (string Message, string Reason)? Refusal) Plan(JsonObject s, JsonObject p)
+    {
+        var wanted = new List<(string, string)>();
+        foreach (var key in new[] { "alert_level", "snooze_until", "quiet_hours", "digest" })
+            if (p[key] is { } v) wanted.Add((key, Text(v)));
+        if (p["features"] is JsonObject fe) foreach (var (k, v) in fe) wanted.Add((k, Text(v)));
+        if (wanted.Count == 0) return (null, ("A settings change is required.", "invalid"));
+        var changes = new List<(string, string, string)>();
+        foreach (var (key, value) in wanted)
+        {
+            var feature = key.StartsWith("feature.", StringComparison.Ordinal);
+            if (feature ? (s["features"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(f => Text(f["key"]) == key) is null : s[key] is null && key != "snooze_until" && key != "quiet_hours") return (null, ($"Unknown setting '{key}'.", "invalid"));
+            if (key == "alert_level" && !Levels.Contains(value) || feature && value is not ("on" or "off")) return (null, ("Not a valid value.", "invalid"));
+            var cur = ValueOf(s, key);
+            if (feature && (s["features"] as JsonArray)!.OfType<JsonObject>().First(f => Text(f["key"]) == key)["locked"]?.GetValue<bool>() == true && value != cur) return (null, ("That cannot be switched.", "locked"));
+            if (p["expected"] is JsonObject ex && ex.ContainsKey(key) && Text(ex[key]) != cur) return (null, ("Changed since you looked.", "conflict"));
+            if (value != cur) changes.Add((key, cur, value));
+        }
+        return (changes, null);
+    }
+
+    private static bool Lowers(JsonObject s, List<(string Key, string Old, string New)> c) => c.Any(x =>
+        x.Key == "alert_level" ? Array.IndexOf(Levels, x.New) < Array.IndexOf(Levels, Text(s["alert_level"])) : x.Key == "snooze_until" ? x.New != "" : x.Key.StartsWith("feature.", StringComparison.Ordinal) && x.New == "off");
+
+    private void Apply(JsonObject s, List<(string Key, string Old, string New)> changes)
+    {
+        foreach (var (key, _, now) in changes)
+            if (key.StartsWith("feature.", StringComparison.Ordinal)) ((JsonArray)s["features"]!).OfType<JsonObject>().First(f => Text(f["key"]) == key)["state"] = now;
+            else s[key] = now == "" ? null : now;
+        if (s["history"] is not JsonArray h) s["history"] = h = [];
+        foreach (var (key, old, now) in changes.AsEnumerable().Reverse())
+            h.Insert(0, new JsonObject { ["at"] = DateTime.UtcNow.ToString("o"), ["what"] = key, ["old"] = old, ["new"] = now });
+        while (h.Count > 20) h.RemoveAt(h.Count - 1);
+    }
+
+    /// <returns>The result to send, or a refusal.</returns>
+    private (JsonNode? Result, (string Message, string Reason)? Refusal) SettingsCall(string method, JsonObject s, JsonObject? p)
+    {
+        lock (_settingsLock)
+        {
+            p ??= [];
+            if (method == "settings.get") return (s.DeepClone(), null);
+            if (method == "settings.set" && Text(p["nonce"]) is { Length: > 0 } nonce)
+            {
+                if (!_pending.Remove(nonce, out var pend) || pend.Hash != Text(p["state_hash"])) return (null, ("That request ran out.", "unknown_nonce"));
+                if (s.ToJsonString() != pend.Hash) return (null, ("This changed while you were looking.", "drift"));
+                var (planned, why) = Plan(s, pend.Patch);
+                if (why is not null) return (null, why);
+                Apply(s, planned!);
+                return (s.DeepClone(), null);
+            }
+            var (changes, refusal) = Plan(s, p);
+            if (refusal is not null) return (null, refusal);
+            if (method == "settings.preview")
+            {
+                var id = Guid.NewGuid().ToString("N");
+                var hash = s.ToJsonString();
+                _pending[id] = ((JsonObject)p.DeepClone(), hash);
+                return (new JsonObject
+                {
+                    ["nonce"] = id, ["expires_at"] = DateTime.UtcNow.AddMinutes(2).ToString("o"), ["state_hash"] = hash, ["op"] = "settings", ["items"] = changes!.Count,
+                    ["title"] = "Lower what GhostFence interrupts you about?",
+                    ["subject"] = new JsonArray(), ["more"] = 0,
+                    ["effect"] = "GhostFence will interrupt you less, or watch less. Critical alerts still interrupt, and everything already recorded stays in Activity.",
+                    ["undo"] = "You can change this back in Settings at any time.",
+                }, null);
+            }
+            if (Lowers(s, changes!)) return (null, ("Lowering protection needs a confirmation.", "confirm_required"));
+            Apply(s, changes!);
+            return (s.DeepClone(), null);
+        }
+    }
     /// <summary>Same contract as the real long poll: back at once if the revision differs from <c>since</c>, else when the scenario's revision moves or the time is up.</summary>
     private async Task<object> Wait(long since, int timeoutMs, CancellationToken ct)
     {

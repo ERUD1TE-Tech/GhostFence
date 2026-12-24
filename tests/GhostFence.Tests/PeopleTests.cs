@@ -291,7 +291,7 @@ public sealed class PeopleTests
     [InlineData(@"C:\plain\a.exe", @"C:\plain\a.exe")]
     public void A_persons_variables_mean_their_folders(string text, string expected) => Assert.Equal(expected, new Profile("S-1-5-21-1-2-3-4", @"C:\Users\z", true).Expand(text));
 
-    [Fact(Skip = "Parked: per-user service mode is unfinished.")]
+    [Fact(Skip = "Parked 2026-12-21: per-user service mode (F4d) is unfinished; the app preview came first. See PROJECT_TASKS T51.")]
     public void Variables_the_same_for_everyone_still_expand_and_an_unknown_profile_names_no_file()
     {
         var known = new Profile("S-1-5-21-1-2-3-4", @"C:\Users\z", true);
@@ -471,7 +471,7 @@ public sealed class ShellLinkTests
     }
 
     /// <summary>The oracle: the shell's own reader on every real link in the Start menus. The bytes reader may give up (fail closed) but may never disagree.</summary>
-    [Fact(Skip = "Parked: per-user service mode is unfinished.")]
+    [Fact(Skip = "Parked 2026-12-21: per-user service mode (F4d) is unfinished; the app preview came first. See PROJECT_TASKS T51.")]
     public void It_never_disagrees_with_the_shell_on_real_links_and_rarely_gives_up()
     {
         var roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), Environment.GetFolderPath(Environment.SpecialFolder.StartMenu) };
@@ -514,7 +514,7 @@ public sealed class InspectableTests
     [InlineData(null)]
     public void Devices_and_other_computers_are_never_opened(string? path) => Assert.False(PathRules.IsInspectable(path), path);
 
-    [Fact(Skip = "Parked: per-user service mode is unfinished.")]
+    [Fact(Skip = "Parked 2026-12-21: per-user service mode (F4d) is unfinished; the app preview came first. See PROJECT_TASKS T51.")]
     public void A_dos_device_name_inside_a_normal_looking_path_is_a_device()
     {
         Assert.False(PathRules.IsInspectable(Path.Combine(Sys, "CON")));

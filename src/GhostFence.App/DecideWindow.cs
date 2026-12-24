@@ -7,7 +7,7 @@ using GhostFence.Client;
 namespace GhostFence.App;
 
 /// <summary>
-/// The decision window. Three equal choices, then a confirm step that shows what the service says it will do; nothing changes until
+/// The decision window (docs/ux/wording.md). Three equal choices, then a confirm step that shows what the service says it will do; nothing changes until
 /// Confirm, and Cancel has the focus. All text about the items comes from the service's preview. The service refuses a window that is not elevated.
 /// </summary>
 internal sealed class DecideWindow : Window
@@ -26,6 +26,7 @@ internal sealed class DecideWindow : Window
         Title = "GhostFence";
         Width = 500;
         Look.Frame(this);
+        Look.KeepFocus(this);
         SetResourceReference(FontFamilyProperty, "Sans");
         System.Windows.Media.TextOptions.SetTextFormattingMode(this, System.Windows.Media.TextFormattingMode.Display);
         SizeToContent = SizeToContent.Height;
@@ -48,7 +49,7 @@ internal sealed class DecideWindow : Window
 
     private void Ask()
     {
-        Clear(GhostFence.Safety.Display.Compact(_subject, 80));   // the alert's own title; the phrase "Was this you?" is not used anywhere
+        Clear(GhostFence.Safety.Display.Compact(_subject, 80));   // the alert's own title; the phrase "Was this you?" is not used anywhere (owner, 2026-12-22)
         Add(Line("Choose what GhostFence should do."));
         Choice("Yes, that was me", "Trust these exact items. If they change later, GhostFence will tell you again.", async () => await Preview("trust"));
         Choice("No, I don't recognise this", "Nothing will be changed. Here is what you can do.", async () => await Guide());
@@ -115,6 +116,7 @@ internal sealed class DecideWindow : Window
         var yes = new Button { Content = label, Margin = new Thickness(0, 0, 8, 0), Style = (Style)Application.Current.Resources["Primary"] };
         yes.Click += async (_, _) => { yes.IsEnabled = false; await Confirm(p); };
         var no = new Button { Content = "Cancel" };
+        System.Windows.Automation.AutomationProperties.SetHelpText(no, "Close this window. Nothing is changed.");
         no.Click += (_, _) => Close();
         var row = new WrapPanel { Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         row.Children.Add(yes);
@@ -168,6 +170,8 @@ internal sealed class DecideWindow : Window
         text.Children.Add(Line(under));
         var b = new Button { Content = text, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(16, 8, 16, 4), Margin = new Thickness(0, 8, 0, 0) };
         b.Click += async (_, _) => await run();
+        System.Windows.Automation.AutomationProperties.SetName(b, label);
+        System.Windows.Automation.AutomationProperties.SetHelpText(b, under);
         Add(b);
     }
 
@@ -181,6 +185,9 @@ internal sealed class DecideWindow : Window
     private void Clear(string title)
     {
         _body.Children.Clear();
+        System.Windows.Automation.AutomationProperties.SetName(this, "GhostFence decision: " + title);
+        // The button that was pressed is gone; keep the keyboard inside the window (Preview puts it on Cancel itself, which wins).
+        Dispatcher.BeginInvoke(() => { if (IsVisible && !_body.IsKeyboardFocusWithin) MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First)); }, System.Windows.Threading.DispatcherPriority.Input);
         var t = Line(title, bold: true);
         t.FontSize = 24;
         t.FontFamily = (System.Windows.Media.FontFamily)Application.Current.Resources["Display"];

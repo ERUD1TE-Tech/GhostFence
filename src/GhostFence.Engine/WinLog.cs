@@ -55,39 +55,84 @@ public static class WinLog
         "Microsoft-Windows-DriverFrameworks-UserMode/Operational", "Microsoft-Windows-LSA/Operational",
     ];
     private const string Line = "logs enable changed=";
+    private const string IntentLine = "logs enable intent=";
     private const long BigSecurity = 128L * 1024 * 1024;
 
-    /// <summary>Switches on the task log if it is off and grows a full-size-limited Security log to 128 MB. Ledgered with the old values so `off` restores them.</summary>
-    public static List<string> Enable(Store s, DateTime nowUtc)
+    /// <summary>The Windows settings WinLog touches; a fake in tests, the real event-log configuration otherwise.</summary>
+    public interface ILogHost
     {
-        var changed = new List<string>();
-        foreach (var ch in Wanted)
-        {
-            using var t = new EventLogConfiguration(ch);
-            if (!t.IsEnabled) { t.IsEnabled = true; t.SaveChanges(); changed.Add("log:" + ch); }
-        }
-        using (var sec = new EventLogConfiguration("Security"))
-            if (sec.MaximumSizeInBytes < BigSecurity) { changed.Add("securitysize:" + sec.MaximumSizeInBytes); sec.MaximumSizeInBytes = BigSecurity; sec.SaveChanges(); }
-        Ledger.Append(s, Line + string.Join(',', changed), nowUtc);
-        return changed;
+        bool IsEnabled(string channel);
+        void SetEnabled(string channel, bool on);
+        long SecurityMax();
+        void SetSecurityMax(long bytes);
     }
 
-    public static List<string> Disable(Store s, DateTime nowUtc)
+    private sealed class SystemLogHost : ILogHost
     {
-        var undone = new List<string>();
-        foreach (var row in Ledger.Tail(s, null, 200))
+        public bool IsEnabled(string channel) { using var t = new EventLogConfiguration(channel); return t.IsEnabled; }
+        public void SetEnabled(string channel, bool on) { using var t = new EventLogConfiguration(channel); t.IsEnabled = on; t.SaveChanges(); }
+        public long SecurityMax() { using var t = new EventLogConfiguration("Security"); return t.MaximumSizeInBytes; }
+        public void SetSecurityMax(long bytes) { using var t = new EventLogConfiguration("Security"); t.MaximumSizeInBytes = bytes; t.SaveChanges(); }
+    }
+
+    /// <summary>
+    /// Switches on the task log if it is off and grows a full-size-limited Security log to 128 MB. The intent (with the old values) is
+    /// ledgered before the change and the applied line after, so a crash in between leaves a record `off` can reconcile.
+    /// </summary>
+    public static List<string> Enable(Store s, DateTime nowUtc, ILogHost? host = null)
+    {
+        host ??= new SystemLogHost();
+        var plan = new List<string>();
+        foreach (var ch in Wanted) if (!host.IsEnabled(ch)) plan.Add("log:" + ch);
+        var max = host.SecurityMax();
+        if (max < BigSecurity) plan.Add("securitysize:" + max);
+        if (plan.Count > 0) Ledger.Append(s, IntentLine + string.Join(',', plan), nowUtc);
+        foreach (var c in plan)
         {
-            if (row.Payload.StartsWith("logs disable", StringComparison.Ordinal)) break;
-            if (!row.Payload.StartsWith(Line, StringComparison.Ordinal)) continue;
-            foreach (var c in row.Payload[Line.Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (c.StartsWith("log:")) { using var t = new EventLogConfiguration(c[4..]); t.IsEnabled = false; t.SaveChanges(); undone.Add(c); }
-                else if (c.StartsWith("securitysize:") && long.TryParse(c[13..], out var old))
-                { using var sec = new EventLogConfiguration("Security"); sec.MaximumSizeInBytes = old; sec.SaveChanges(); undone.Add(c); }
-            }
-            break;
+            if (c.StartsWith("log:")) host.SetEnabled(c[4..], true);
+            else host.SetSecurityMax(BigSecurity);
         }
-        Ledger.Append(s, "logs disable reverted=" + string.Join(',', undone), nowUtc);
+        Ledger.Append(s, Line + string.Join(',', plan), nowUtc);
+        return plan;
+    }
+
+    /// <summary>
+    /// Items GhostFence still owns: every enable intent/applied line since the last disable (all rows, not just the newest).
+    /// For a repeated key the earliest value wins, since that is the administrator's original setting.
+    /// </summary>
+    internal static List<string> OwnedItems(Store s, string domain)
+    {
+        var rows = new List<Ledger.Row>();
+        long? before = null;
+        while (Ledger.Tail(s, before, 500) is { Count: > 0 } page) { rows.AddRange(page); before = page[^1].Seq; }
+        var owned = new List<string>();
+        for (var i = rows.Count - 1; i >= 0; i--)   // oldest first
+        {
+            var p = rows[i].Payload;
+            if (p.StartsWith(domain + " disable", StringComparison.Ordinal)) { owned.Clear(); continue; }
+            foreach (var pre in new[] { domain + " enable changed=", domain + " enable intent=" })
+                if (p.StartsWith(pre, StringComparison.Ordinal))
+                    foreach (var c in p[pre.Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                        if (!owned.Any(o => Key(o) == Key(c))) owned.Add(c);
+        }
+        return owned;
+        static string Key(string c) => c.StartsWith("securitysize:", StringComparison.Ordinal) ? "securitysize" : c;
+    }
+
+    /// <summary>Reverts only the owned items whose current state is still what GhostFence set; the rest are left alone and listed in <paramref name="skipped"/>.</summary>
+    public static List<string> Disable(Store s, DateTime nowUtc, ILogHost? host = null, List<string>? skipped = null)
+    {
+        host ??= new SystemLogHost();
+        var undone = new List<string>();
+        skipped ??= [];
+        foreach (var c in OwnedItems(s, "logs"))
+        {
+            if (c.StartsWith("log:", StringComparison.Ordinal) && host.IsEnabled(c[4..])) { host.SetEnabled(c[4..], false); undone.Add(c); }
+            else if (c.StartsWith("securitysize:", StringComparison.Ordinal) && long.TryParse(c[13..], out var old) && host.SecurityMax() == BigSecurity)
+            { host.SetSecurityMax(old); undone.Add(c); }
+            else skipped.Add(c);   // an administrator changed it since, or it was never applied
+        }
+        Ledger.Append(s, "logs disable reverted=" + string.Join(',', undone) + (skipped.Count > 0 ? " skipped=" + string.Join(',', skipped) : ""), nowUtc);
         return undone;
     }
 

@@ -57,13 +57,29 @@ public static class EventMap
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/win/2004/08/events/event";
 
     /// <summary>Pure: event XML to evidence (+ hint, + finding when severe). Null if we don't care.</summary>
-    public static EventItem? Parse(string xml)
+    public static EventItem? Parse(string xml) => TryParse(xml, out _);
+
+    /// <summary>Largest event XML read (characters). Real events are a few KB; anything bigger is rejected, not parsed.</summary>
+    public const int MaxXmlChars = 64 * 1024;
+
+    /// <summary>Like <see cref="Parse"/>, but says why it returned null for oversized or malformed XML (a DOCTYPE or external entity counts as malformed). Never throws on bad input.</summary>
+    internal static EventItem? TryParse(string xml, out string? rejected, Func<EventDef, bool>? collects = null)
     {
-        var doc = XDocument.Parse(xml);
+        rejected = null;
+        if (xml.Length > MaxXmlChars) { rejected = $"oversized event xml ({xml.Length} chars)"; return null; }
+        XDocument doc;
+        try
+        {
+            using var sr = new StringReader(xml);
+            using var xr = System.Xml.XmlReader.Create(sr, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+            doc = XDocument.Load(xr);
+        }
+        catch (System.Xml.XmlException e) { rejected = "bad event xml: " + e.Message; return null; }
         var sys = doc.Root?.Element(Ns + "System");
         var channel = (string?)sys?.Element(Ns + "Channel");
         if (channel is null || !int.TryParse((string?)sys?.Element(Ns + "EventID"), out var id)
             || !Index.TryGetValue((channel.ToLowerInvariant(), id), out var def)) return null;
+        if (collects is not null && !collects(def)) return null;   // switched off in settings: read, not evidence (the bookmark passes it)
 
         var rec = (string?)sys!.Element(Ns + "EventRecordID") ?? "0";
         var stamp = DateTime.TryParse((string?)sys.Element(Ns + "TimeCreated")?.Attribute("SystemTime"),
@@ -125,10 +141,11 @@ public static class EventMap
     }
 
     /// <summary>XPath for one (channel, filter) group; <paramref name="sinceUtc"/> makes it a catch-up query.</summary>
-    internal static string Query(IEnumerable<EventDef> defs, DateTime? sinceUtc)
+    internal static string Query(IEnumerable<EventDef> defs, DateTime? sinceUtc, long afterRecord = 0)
     {
         var ids = string.Join(" or ", defs.Select(d => $"EventID={d.Id}"));
-        var time = sinceUtc is null ? "" : $" and TimeCreated[@SystemTime>='{sinceUtc.Value.ToUniversalTime():yyyy-MM-ddTHH:mm:ss.fffZ}']";
+        var time = afterRecord > 0 ? $" and EventRecordID>{afterRecord}"
+            : sinceUtc is null ? "" : $" and TimeCreated[@SystemTime>='{sinceUtc.Value.ToUniversalTime():yyyy-MM-ddTHH:mm:ss.fffZ}']";
         var filter = defs.First().DataFilter;
         return $"*[System[({ids}){time}]{(filter is null ? "" : " and " + filter)}]";
     }
@@ -145,6 +162,9 @@ public static class EventMap
 public sealed class EventLogSource(HintBus bus) : IDisposable
 {
     private readonly List<EventLogWatcher> _watchers = [];
+
+    /// <summary>What the owner switched on or off. Set by the Host loop (the only place that reads SQLite); event callbacks only read it.</summary>
+    public volatile SettingsState Current = Settings.DefaultState;
 
     public void Start()
     {
@@ -166,7 +186,7 @@ public sealed class EventLogSource(HintBus bus) : IDisposable
                 w.EventRecordWritten += (_, e) =>
                 {
                     if (e.EventRecord is null) { bus.Report("events:" + channel, "error", e.EventException?.Message ?? "unknown"); return; }
-                    using (e.EventRecord) Enqueue(e.EventRecord.ToXml(), channel);
+                    using (e.EventRecord) Enqueue(e.EventRecord, channel);
                 };
                 w.Enabled = true;
                 _watchers.Add(w);
@@ -179,25 +199,57 @@ public sealed class EventLogSource(HintBus bus) : IDisposable
         }
     }
 
-    /// <summary>Events written while the service was down; ingestion dedupes by record id.</summary>
-    public void CatchUp(Func<string, DateTime?> lastSeen)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _gen = new();   // log generation per channel, set by CatchUp
+
+    /// <summary>
+    /// Events written while the service was down, read from the bookmarked record id (time only when no id is known yet). First the log is
+    /// compared with the bookmark: a cleared log, records that rolled off, or a clock set backwards are written as a gap with the reason.
+    /// Ingestion dedupes by key.
+    /// </summary>
+    public void CatchUp(Pipeline pipeline, DateTime now)
     {
+        var checkedChannels = new HashSet<string>();
         foreach (var (channel, defs) in EventMap.Groups())
         {
-            if (lastSeen(channel) is not { } since) continue; // first run: no history flood
+            if (pipeline.GetBookmark(channel, now) is not { } b) { checkedChannels.Add(channel); continue; } // first run: no history flood
+            if (checkedChannels.Add(channel))
+            {
+                try
+                {
+                    using var session = new EventLogSession();
+                    var info = session.GetLogInformation(channel, PathType.LogName);
+                    var (oldest, count) = (info.OldestRecordNumber ?? 0, info.RecordCount ?? 0);
+                    b = pipeline.CheckLog(channel, oldest, count > 0 ? oldest + count - 1 : 0, now);
+                }
+                catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { /* reported by Start */ }
+                _gen[channel] = b.Generation;
+            }
+            else b = pipeline.GetBookmark(channel, now) ?? b;
             try
             {
-                using var r = new EventLogReader(new EventLogQuery(channel, PathType.LogName, EventMap.Query(defs, since)));
+                using var r = new EventLogReader(new EventLogQuery(channel, PathType.LogName, EventMap.Query(defs, b.LastTime, b.RecordId)));
                 for (var rec = r.ReadEvent(); rec is not null; rec = r.ReadEvent())
-                    using (rec) Enqueue(rec.ToXml(), channel);
+                    using (rec) Enqueue(rec, channel);
             }
             catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { /* reported by Start */ }
         }
     }
 
-    private void Enqueue(string xml, string channel)
+    private void Enqueue(EventRecord rec, string channel)
     {
-        try { if (EventMap.Parse(xml) is { } item) bus.Enqueue(item); }
+        var id = rec.RecordId ?? 0;
+        try
+        {
+            var when = rec.TimeCreated?.ToUniversalTime() ?? DateTime.UtcNow;
+            var st = Current;
+            if (EventMap.TryParse(rec.ToXml(), out var rejected, d => Settings.Collects(st, d)) is { } item)
+            {
+                if (Settings.Keeps(st, item, Model.Default)) bus.Enqueue(item with { RecordId = id, Generation = _gen.GetValueOrDefault(channel) });
+                else { if (item.Hint != Area.None) bus.Raise(item.Hint); bus.Skip(channel, id, when); }   // minor events off: not stored, but the rescan it asks for still happens
+            }
+            else if (rejected is not null) bus.Reject(channel, id, when, rejected);   // unreadable, so lost: a gap and a health line, never skipped silently
+            else bus.Skip(channel, id, when);   // read, not evidence: the bookmark may pass it
+        }
         catch (System.Xml.XmlException e) { bus.Report("events:" + channel, "error", "bad event xml: " + e.Message); }
     }
 

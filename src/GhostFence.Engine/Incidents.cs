@@ -37,27 +37,44 @@ internal static class Correlator
     /// Group facts into incidents. Facts link only by a shared executable or hash (never a shared host
     /// like rundll32) or by being in the same rule hit. Time proximity alone never links.
     /// </summary>
-    internal static List<Incident> Build(Model m, IReadOnlyList<Fact> facts, Func<string?, bool> knownPublisher, HashSet<string> partial)
+    /// <summary>Two facts sharing a path or hash link only if they are this close in time (chained): an old sighting never merges with a new one.</summary>
+    internal static readonly TimeSpan LinkWindow = TimeSpan.FromDays(7);
+
+    internal static List<Incident> Build(Model m, IReadOnlyList<Fact> input, Func<string?, bool> knownPublisher, HashSet<string> partial,
+        Action<string>? note = null, int ruleBudget = RuleSet.DefaultBudget)
     {
-        var idx = facts.Select((f, i) => (f, i)).ToDictionary(x => x.f, x => x.i);
+        // One fixed order, whatever order the evidence arrived in: ids, members and union roots no longer depend on delivery order.
+        var facts = input.OrderBy(f => f.T).ThenBy(f => f.Kind, StringComparer.Ordinal).ThenBy(f => f.Key, StringComparer.Ordinal).ToList();
+        var idx = new Dictionary<Fact, int>();
+        for (var i = 0; i < facts.Count; i++) idx[facts[i]] = i;
         var parent = Enumerable.Range(0, facts.Count).ToArray();
         int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
         void Union(int a, int b) => parent[Find(a)] = Find(b);
 
-        void LinkBy(Func<Fact, string?> key)
+        void LinkBy(Func<Fact, string?> key, bool checkHash)
         {
             foreach (var g in facts.Where(f => key(f) is not null && !m.IsSharedHost(f.ExePath)).GroupBy(f => key(f)!.ToLowerInvariant()))
             {
-                var first = idx[g.First()];
-                foreach (var f in g) Union(first, idx[f]);
+                Fact? prev = null;   // g is already in time order
+                foreach (var f in g)
+                {
+                    var sameThing = prev is null || (f.T - prev.T <= LinkWindow.TotalSeconds
+                        && !(checkHash && prev.Hash is not null && f.Hash is not null && !string.Equals(prev.Hash, f.Hash, StringComparison.OrdinalIgnoreCase)));
+                    if (sameThing && prev is not null) Union(idx[prev], idx[f]);
+                    prev = f;
+                }
             }
         }
-        LinkBy(f => f.ExePath);
-        LinkBy(f => f.Hash);
+        LinkBy(f => f.ExePath, true);    // same path but a different fingerprint is a different binary
+        LinkBy(f => f.Hash, false);
 
         var hits = new List<(Rule Rule, Fact[] Picks)>();
         foreach (var r in m.Rules)
-            foreach (var h in RuleSet.Match(r, facts)) { hits.Add((r, h)); foreach (var f in h) Union(idx[h[0]], idx[f]); }
+        {
+            var found = RuleSet.Match(r, facts, ruleBudget, out var cut);
+            if (cut) note?.Invoke($"rule {r.Id}: combination search stopped at its budget of {ruleBudget} steps; later combinations were not examined");
+            foreach (var h in found) { hits.Add((r, h)); foreach (var f in h) Union(idx[h[0]], idx[f]); }
+        }
 
         var result = new List<Incident>();
         foreach (var comp in facts.Select((f, i) => (f, i)).GroupBy(x => Find(x.i)))
@@ -69,7 +86,7 @@ internal static class Correlator
             var factors = scoring.SelectMany(x => x.Fac).Concat(rules.Where(r => r.Adds is not null).Select(r => r.Adds!.Id)).Distinct().ToList();
             // A reducer only counts if every scored member earned it: one unsigned member keeps the incident suspicious.
             var reducers = scoring.Count == 0 ? [] : scoring.Select(x => x.Red).Aggregate((a, b) => [.. a.Intersect(b)]);
-            var risk = m.Score(factors, reducers);
+            var risk = m.CapForCoverageGap(scoring.Select(x => x.F), factors, m.Score(factors, reducers));
             if (risk < m.Cfg.MinIncidentRisk) continue;
 
             var c = m.Cfg.Confidence;
@@ -130,20 +147,25 @@ public static class Incidents
         bool KnownPublisher(string? signer) => signer is not null && (known.TryGetValue(signer, out var k) ? k
             : known[signer] = (long)s.Scalar("SELECT COUNT(*) FROM baseline_state WHERE signer=$s", null, ("$s", signer))! >= 3);
 
-        var built = Correlator.Build(m, LoadFacts(s, now), KnownPublisher, Correlator.PartialCategories(s));
-        var prior = s.Rows("SELECT id,status,first_seen,alerted_severity,body,severity FROM incidents")
+        void Note(string why) => Ledger.Append(s, "correlation bound reached: " + why, now);
+        var built = Correlator.Build(m, LoadFacts(s, now, m, Note), KnownPublisher, Correlator.PartialCategories(s), Note);
+        var prior = s.Rows("SELECT id,status,first_seen,alerted_severity,body,severity FROM incidents ORDER BY id")
             .Select(r => (Id: (string)r[0]!, Status: (string)r[1]!, First: (string)r[2]!, Alerted: r[3] as string, Severity: (string)r[5]!,
                 Keys: JsonSerializer.Deserialize<Incident>((string)r[4]!, Json.Opts)!.Members.Select(x => x.Key).ToHashSet()))
             .ToList();
 
         var toAlert = new List<Incident>();
         var claimed = new HashSet<string>();
+        // Settings only decide who gets an alert_seq now. A held (snoozed / quiet hours / before the digest) non-critical incident keeps its open status and is
+        // listed everywhere; because alerted_severity stays unset, the first refresh after the hold ends alerts it. Scores and severities are never touched.
+        var settings = Settings.Read(s, now);
+        var held = Settings.Held(settings, now, out var releasingDigest);
         using var tx = s.Conn.BeginTransaction();
         foreach (var built1 in built)
         {
             var keys = built1.Members.Select(x => x.Key).ToHashSet();
             // A merge adopts the oldest id; the others are marked merged so history stays traceable.
-            var overlap = prior.Where(p => p.Status is "open" or "acknowledged" && !claimed.Contains(p.Id) && p.Keys.Overlaps(keys)).OrderBy(p => p.First, StringComparer.Ordinal).ToList();
+            var overlap = prior.Where(p => p.Status is "open" or "acknowledged" && !claimed.Contains(p.Id) && p.Keys.Overlaps(keys)).OrderBy(p => p.First, StringComparer.Ordinal).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
             var id = overlap.Count > 0 ? overlap[0].Id : built1.Id;
             claimed.Add(id);
             foreach (var o in overlap.Skip(1)) { s.Exec("UPDATE incidents SET status='merged' WHERE id=$i", tx, ("$i", o.Id)); claimed.Add(o.Id); }
@@ -162,7 +184,8 @@ public static class Incidents
                   alerted_severity=$a,body=$b
                 """, tx, ("$i", id), ("$st", status), ("$sv", inc.Severity), ("$r", inc.Risk), ("$c", inc.Confidence), ("$f", inc.FirstSeen),
                 ("$l", inc.LastSeen), ("$a", alerted), ("$b", JsonSerializer.Serialize(inc, Json.Opts)));
-            if (consumeAlerts && status == "open" && inc.Risk >= m.Cfg.AlertRisk && Model.Rank(inc.Severity) > Model.Rank(alerted))
+            if (consumeAlerts && status == "open" && Model.Rank(inc.Severity) > Model.Rank(alerted)
+                && Settings.Alertable(settings.AlertLevel, inc.Severity, inc.Risk, inc.Confidence, m) && (inc.Severity == "Critical" || !held))
             {
                 var seq = s.Insert("UPDATE meta SET value=value+1 WHERE key='alert_seq' RETURNING value", tx);
                 s.Exec("UPDATE incidents SET alerted_severity=$a, alert_seq=$q, alerted_at=$t WHERE id=$i", tx,
@@ -172,6 +195,7 @@ public static class Incidents
         }
         foreach (var p in prior.Where(p => p.Status is "open" or "acknowledged" && !claimed.Contains(p.Id)))
             s.Exec("UPDATE incidents SET status='resolved' WHERE id=$i", tx, ("$i", p.Id));
+        if (consumeAlerts && releasingDigest) Settings.MarkDigestReleased(s, tx, now);
         tx.Commit();
         return toAlert;
     }
@@ -209,28 +233,49 @@ public static class Incidents
     public static List<Incident> Pending(Store s, long afterSeq) =>
         [.. s.Rows($"SELECT {Cols} FROM incidents WHERE status='open' AND alert_seq>$a ORDER BY alert_seq", ("$a", afterSeq)).Select(Load)];
 
-    private static List<Fact> LoadFacts(Store s, DateTime now)
+    internal const int FindingCap = 2000, MinorEventCap = 500, WeightedEventCap = 2000;
+
+    internal static double Weight(Model m, Fact f) => m.Factors(f).Select(id => m.Cfg.Risk.GetValueOrDefault(id)?.Weight ?? 0).DefaultIfEmpty(0).Max();
+
+    /// <summary>
+    /// Findings: all open ones are read, then the heaviest-weighted come first (key breaks ties) and only the FindingCap cut applies.
+    /// Events: ones whose label carries a weight load first (cap WeightedEventCap), minor traffic only fills MinorEventCap, so it cannot starve evidence.
+    /// Every cut is reported through <paramref name="note"/>.
+    /// </summary>
+    internal static List<Fact> LoadFacts(Store s, DateTime now, Model m, Action<string>? note = null)
     {
         static double Secs(string iso) => (DateTime.Parse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime() - DateTime.UnixEpoch).TotalSeconds;
-        var facts = s.Rows($"""
+        var all = s.Rows($"""
             SELECT key,category,class,reasons,exe_path,hash,user,signer,sig_status,command_line,first_seen
-            FROM findings WHERE status='open' AND category<>'Event' AND {Trust.NotTrusted} LIMIT 2000
+            FROM findings WHERE status='open' AND category<>'Event' AND {Trust.NotTrusted} ORDER BY key
             """).Select(r => new Fact
         {
             Key = (string)r[0]!, Kind = "finding", Category = (string)r[1]!, Label = (string)r[2]!,
             Reasons = ((string)r[3]!).Split(',', StringSplitOptions.RemoveEmptyEntries), ExePath = r[4] as string,
             Hash = r[5] as string, User = r[6] as string, Signer = r[7] as string, SigStatus = r[8] as string,
             Cmd = r[9] as string, T = Secs((string)r[10]!),
-        }).ToList();
+        }).OrderByDescending(f => Weight(m, f)).ThenBy(f => f.Key, StringComparer.Ordinal).ToList();
+        if (all.Count > FindingCap) note?.Invoke($"{all.Count} open findings; only the {FindingCap} highest-weighted were correlated");
+        var facts = all.Take(FindingCap).ToList();
+
         // Events come from stored observations (every mapped event, severe or not), never from event findings.
-        facts.AddRange(s.Rows("""
-            SELECT entity_key,action,exe_path,user,ts,hash,command_line FROM observations
-            WHERE category='Event' AND ts>=$since ORDER BY ts DESC LIMIT 500
-            """, ("$since", Store.Iso(now - EventLookback))).Select(r => new Fact
+        var weighted = string.Join(",", m.Cfg.Risk.Keys.Select(k => "'" + k.Replace("'", "''") + "'"));
+        List<Fact> Events(bool isWeighted, int cap)
         {
-            Key = (string)r[0]!, Kind = "event", Category = "Event", Label = (string)r[1]!,
-            ExePath = r[2] as string, User = r[3] as string, T = Secs((string)r[4]!), Hash = r[5] as string, Cmd = r[6] as string,
-        }));
+            var rows = s.Rows($"""
+                SELECT entity_key,action,exe_path,user,ts,hash,command_line FROM observations
+                WHERE category='Event' AND ts>=$since AND action {(isWeighted ? "IN" : "NOT IN")} ({(weighted.Length > 0 ? weighted : "''")})
+                ORDER BY ts DESC, entity_key, action LIMIT {cap + 1}
+                """, ("$since", Store.Iso(now - EventLookback))).Select(r => new Fact
+            {
+                Key = (string)r[0]!, Kind = "event", Category = "Event", Label = (string)r[1]!,
+                ExePath = r[2] as string, User = r[3] as string, T = Secs((string)r[4]!), Hash = r[5] as string, Cmd = r[6] as string,
+            }).ToList();
+            if (rows.Count > cap) { note?.Invoke($"more than {cap} {(isWeighted ? "weighted" : "minor")} events in the last 24 h; the newest {cap} were correlated"); rows.RemoveAt(cap); }
+            return rows;
+        }
+        facts.AddRange(Events(true, WeightedEventCap));
+        facts.AddRange(Events(false, MinorEventCap));
         return facts;
     }
 }

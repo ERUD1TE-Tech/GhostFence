@@ -4,8 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -20,7 +22,19 @@ internal sealed record Member(string Key, string Category, string Target);
 internal sealed record IncidentBody(List<Member> Members);
 internal sealed record IncidentDetail(IncidentBody Incident, string Narrative);
 
-/// <summary>One window, one loop: status from the monitor, then the lists it names. It shows what the backend said and judges nothing.</summary>
+/// <summary>A card that a screen reader can see as one named group (a plain Border has no automation peer, so its name would never be read).</summary>
+internal sealed class CardBorder : Border
+{
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new CardPeer(this);
+
+    private sealed class CardPeer(CardBorder owner) : System.Windows.Automation.Peers.FrameworkElementAutomationPeer(owner)
+    {
+        protected override System.Windows.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() => System.Windows.Automation.Peers.AutomationControlType.Group;
+        protected override string GetClassNameCore() => "Card";
+    }
+}
+
+/// <summary>One window, one loop: status from the monitor, then the lists it names. It shows what the backend said and judges nothing (docs/ux/wording.md).</summary>
 public partial class MainWindow : Window
 {
     // The pipe can be pointed at the replay server to look at states without waiting for them; then nothing is announced or remembered.
@@ -33,6 +47,8 @@ public partial class MainWindow : Window
     private readonly Tray _tray;
     private readonly string _seenFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GhostFence", "ui-alert-seq.txt");
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _live = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _stale;   // lists were not redrawn because the window was hidden
     private bool _quitting, _toldAboutTray;
     private Reading<StatusInfo> _last = Reading<StatusInfo>.Unknown();
 
@@ -44,25 +60,37 @@ public partial class MainWindow : Window
         _tray = new Tray(Bring, () => Exit(false), () => Exit(true),
             page => { Bring(); (page switch { "Review" => NavReview, "Seen" => NavSeen, "Record" => NavRecord, _ => NavNow }).IsChecked = true; });
         Closing += OnClosing;
+        PreviewKeyDown += (_, e) =>   // Ctrl+1..5 switch the five pages
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            var nav = e.Key switch { Key.D1 or Key.NumPad1 => NavNow, Key.D2 or Key.NumPad2 => NavReview, Key.D3 or Key.NumPad3 => NavSeen, Key.D4 or Key.NumPad4 => NavRecord, Key.D5 or Key.NumPad5 => NavSettings, _ => null };
+            if (nav is null) return;
+            nav.IsChecked = true;
+            nav.Focus();
+            e.Handled = true;
+        };
         StartButton.Click += (_, _) => StartMonitor();
-        WatchToggle.Click += (_, _) => { var open = WatchTable.Visibility != Visibility.Visible; WatchTable.Visibility = open ? Visibility.Visible : Visibility.Collapsed; WatchToggle.Content = open ? "Hide details" : "Show details"; };
+        WatchToggle.Click += (_, _) => { var open = WatchTable.Visibility != Visibility.Visible; WatchTable.Visibility = open ? Visibility.Visible : Visibility.Collapsed; WatchToggle.Content = open ? "Hide details" : "Show details"; Watching(); };
         OlderButton.Click += async (_, _) => await Guarded(LoadOlder);
         ElevateButton.Click += (_, _) => Elevate();
-        foreach (var (nav, page) in new (RadioButton, UIElement)[] { (NavNow, PageNowHost), (NavReview, PageReview), (NavSeen, PageSeen), (NavRecord, PageRecord) })
+        foreach (var (nav, page) in new (RadioButton, UIElement)[] { (NavNow, PageNowHost), (NavReview, PageReview), (NavSeen, PageSeen), (NavRecord, PageRecord), (NavSettings, PageSettings) })
             nav.Checked += (_, _) =>
             {
-                foreach (var p in new UIElement[] { PageNowHost, PageReview, PageSeen, PageRecord }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var p in new UIElement[] { PageNowHost, PageReview, PageSeen, PageRecord, PageSettings }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+                if (page == PageSettings) _ = LoadSettings();
             };
-        _tick.Tick += (_, _) => { if (IsVisible) { Header(_last); Watching(); } };
-        _tick.Start();
+        _tick.Tick += (_, _) => { if (_last.State != ReadingState.Known) Header(_last); Watching(); SettingsTick(); };   // a Known header only changes with a refresh, which redraws it
         var meter = new Meter();
-        var live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        live.Tick += (_, _) =>
+        _live.Tick += (_, _) => MeterText.Text = meter.Read() is { } m ? $"CPU {m.Cpu:0.0}%   ·   Memory {m.Mb:0} MB" : "";
+        // Nothing is drawn while hidden in the tray, so neither timer runs then and the list work waits until the window is shown again.
+        IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) return;   // nothing is drawn while hidden in the tray, so the counters are not read either
-            MeterText.Text = meter.Read() is { } m ? $"CPU {m.Cpu:0.0}%   ·   Memory {m.Mb:0} MB" : "";
+            if (!IsVisible) { _tick.Stop(); _live.Stop(); return; }
+            _tick.Start(); _live.Start();
+            Header(_last); Watching();
+            if (_stale) _ = Guarded(Refresh);
+            if (PageSettings.Visibility == Visibility.Visible) _ = LoadSettings();   // what the page showed may be old after a stay in the tray
         };
-        live.Start();
         Closed += (_, _) => meter.Dispose();
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -71,6 +99,7 @@ public partial class MainWindow : Window
         {
             MaxBtn.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
             MaxBtn.ToolTip = WindowState == WindowState.Maximized ? "Restore" : "Maximize";
+            AutomationProperties.SetName(MaxBtn, WindowState == WindowState.Maximized ? "Restore window" : "Maximize window");
             Shell.Margin = WindowState == WindowState.Maximized ? new Thickness(7, 7, 7, 0) : new Thickness(0);
         };
    // a maximised window overhangs the screen by its resize border
@@ -90,7 +119,7 @@ public partial class MainWindow : Window
         {
             _last = reading;
             Header(reading);
-            await Guarded(Refresh);
+            if (!await Guarded(Refresh)) { _alertsLoaded = false; Header(reading); }   // a failed read must not leave an old "nothing" on screen
         }
     }
 
@@ -132,10 +161,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A list that cannot be fetched keeps what it showed; the header already says what is wrong with the connection.</summary>
-    private async Task Guarded(Func<Task> work)
+    private async Task<bool> Guarded(Func<Task> work)
     {
-        try { await work(); }
-        catch (Exception e) when (e is IOException or TimeoutException or ContractException or UnauthorizedAccessException or UntrustedServerException) { }
+        try { await work(); return true; }
+        catch (Exception e) when (e is IOException or TimeoutException or ContractException or UnauthorizedAccessException or UntrustedServerException) { return false; }
     }
 
     private static bool Full(StatusInfo s) => s.Coverage.All(c => c.State == "ok");
@@ -143,6 +172,7 @@ public partial class MainWindow : Window
     // ---- header and monitor card ------------------------------------------------------------------------------------------
 
     private int _alertCount, _flagged;
+    private bool _alertsLoaded;                    // true only while the last attempt to read the alert list succeeded
     private Page<OpenItem> _open = new([], 0, false);
     private HashSet<string> _inAlert = [];         // items already shown as an alert are not listed again under Review
 
@@ -171,7 +201,7 @@ public partial class MainWindow : Window
             {
                 1 => ("1 alert needs a look", "Choose what GhostFence should do about it."),
                 > 1 => ($"{_alertCount} alerts need a look", "Choose what GhostFence should do about each."),
-                _ => ("Monitoring Active.", "Nothing to alert at the moment."),   //
+                _ => (NowText.Headline, NowText.Idle(_alertsLoaded, full, r.Value?.Gaps is { Recent: > 0 })),   // the owner chose the wording (2026-12-22); it shows only when it is known to be true
             };
         }
         else (Headline.Text, SubLine.Text) = (state, help);
@@ -194,38 +224,74 @@ public partial class MainWindow : Window
     {
         if (_last is not { Value: { } s, State: ReadingState.Known or ReadingState.Stale }) return;
         var alerts = await _client.AlertsAsync(false, _stop.Token);
-        var open = await _client.CallAsync<Page<OpenItem>>("findings.open", new { }, _stop.Token);   // only what the monitor flagged
-
-        var members = new HashSet<string>();
-        var cards = new List<Border>();
-        foreach (var a in alerts.Items)
+        var show = IsVisible;   // hidden in the tray: the alert count and notice below still run, the lists wait for the window
+        if (show)
         {
-            IncidentDetail? d = null;
-            await Guarded(async () => d = await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token));
-            cards.Add(Card(a, d));
-            foreach (var m in d?.Incident.Members ?? []) members.Add(m.Key);
+            var open = await _client.CallAsync<Page<OpenItem>>("findings.open", new { }, _stop.Token);   // only what the monitor flagged
+            var members = new HashSet<string>();
+            var cards = new List<(AlertCard A, IncidentDetail? D)>();
+            var live = new HashSet<string>(alerts.Items.Select(a => a.Id));
+            foreach (var gone in _incidents.Keys.Where(k => !live.Contains(k)).ToList()) _incidents.Remove(gone);
+            _expanded.IntersectWith(live);
+            foreach (var a in alerts.Items)
+            {
+                var d = await Incident(a);
+                cards.Add((a, d));
+                foreach (var m in d?.Incident.Members ?? []) members.Add(m.Key);
+            }
+            // The cards are redrawn only when an alert or its age text changed, so an open Details, the scroll position and the selection stay put.
+            var sig = string.Join('\n', cards.Select(c => $"{Version(c.A)}|{Age(c.A.LastSeen)}|{c.D is null}"));
+            if (sig != _alertsSig)
+            {
+                _alertsSig = sig;
+                Alerts.Children.Clear();
+                foreach (var (a, d) in cards) Alerts.Children.Add(Card(a, d));
+            }
+            (_open, _inAlert) = (open, members);
         }
-        Alerts.Children.Clear();
-        foreach (var c in cards) Alerts.Children.Add(c);
         _alertCount = alerts.Total;
+        _alertsLoaded = true;
+        _status = s;
         Header(_last);
-        (_open, _status, _inAlert) = (open, s, members);
-        Watching();
-        Review();
-        NavNow.Content = alerts.Total > 0 ? $"Now  ·  {alerts.Total}" : "Now";
-        NavReview.Content = _flagged > 0 ? $"Review  ·  {_flagged}" : "Review";
+        if (show)
+        {
+            Watching();
+            Review();
+            NavNow.Content = alerts.Total > 0 ? $"Now  ·  {alerts.Total}" : "Now";
+            NavReview.Content = _flagged > 0 ? $"Review  ·  {_flagged}" : "Review";
+        }
 
         var limited = _last.State != ReadingState.Known;   // the slash means the monitor itself is not answering, not that a corner is dim
         var tip = alerts.Total switch
         {
-            0 => limited ? "GhostFence: not fully watching" : "GhostFence: monitoring active. Nothing to alert.",
+            0 => limited ? "GhostFence: not fully watching"
+                : !Full(s) ? "GhostFence: monitoring active. Some sources can't be read yet."
+                : s.Gaps is { Recent: > 0 } ? "GhostFence: monitoring active. Some events may have been missed."
+                : "GhostFence: monitoring active. Nothing to alert.",
             1 => "GhostFence: 1 alert needs a look",
             var n => $"GhostFence: {n} alerts need a look",
         };
         _tray.Set(alerts.Total, limited, tip);
-        await History();
-        await Seen();
+        _stale = !show;
+        if (show) { await History(); await Seen(); }
         if (!Rehearsal) await Notify();
+    }
+
+    // One incident.get per alert and revision of that alert, not one per refresh.
+    private readonly Dictionary<string, (string Version, IncidentDetail Detail)> _incidents = [];
+    private readonly HashSet<string> _expanded = [];   // alerts whose Details are open: they stay open when the card is redrawn
+    private string? _alertsSig, _reviewSig, _seenSig, _activitySig;
+
+    private static string Version(AlertCard a) => $"{a.Id}|{a.Severity}|{a.Status}|{a.Members}|{a.LastSeen}|{a.Evidence}|{a.Why}|{a.Title}|{a.PartialCoverage}";
+
+    private async Task<IncidentDetail?> Incident(AlertCard a)
+    {
+        var v = Version(a);
+        if (_incidents.TryGetValue(a.Id, out var hit) && hit.Version == v) return hit.Detail;
+        IncidentDetail? d = null;
+        await Guarded(async () => d = await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token));
+        if (d is not null) _incidents[a.Id] = (v, d);
+        return d;
     }
 
     private async Task Notify()
@@ -282,12 +348,23 @@ public partial class MainWindow : Window
     }
 
     /// <summary>What GhostFence looks at, with no setup: the four lists it compares against its first snapshot, and the places it listens to as things happen.</summary>
+    private StatusInfo? _wStatus;
+    private Page<OpenItem>? _wOpen;
+    private long _wMinute;
+    private bool _wBuilt;
+
     private void Watching()
     {
-        WatchTable.Children.Clear();
-        if (_status is not { } s) return;
+        if (_status is not { } s) { WatchTable.Children.Clear(); return; }
+        // Redrawn only when what it shows can have changed: new data, the age text (minutes), or the table being opened.
+        var minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+        var table = WatchTable.Visibility == Visibility.Visible;
+        if (ReferenceEquals(s, _wStatus) && ReferenceEquals(_open, _wOpen) && minute == _wMinute && table == _wBuilt) return;
+        (_wStatus, _wOpen, _wMinute, _wBuilt) = (s, _open, minute, table);
         string Count(string sensor) => s.Coverage.FirstOrDefault(x => x.Sensor == sensor)?.Items?.ToString("N0") ?? "–";
         WatchSummary.Text = $"Watching {Count("sensor:process")} programs · {Count("sensor:service")} services · {Count("sensor:task")} tasks · {Count("sensor:autorun")} startup entries · And all Windows logs";
+        if (!table) return;   // collapsed: the one-line summary is all that shows
+        WatchTable.Children.Clear();
         WatchTable.Children.Add(Rule(TableRow(WatchColumns, Cell("Source", quiet: true), Cell("Items", quiet: true, right: true, gap: true), Cell("Last checked", quiet: true), Cell("Flagged", quiet: true, right: true))));
 
         foreach (var (name, looks, sensor, categories) in new[]
@@ -332,8 +409,9 @@ public partial class MainWindow : Window
         foreach (var (label, index) in new[] { ("Flagged", 0), ("Your decisions", 1), ("Everything", 2) })
         {
             var b = new Button { Content = label, Margin = new Thickness(0, 0, 8, 0) };
-            if (_filter == index) b.Style = (Style)FindResource("Primary");   // the chosen view is the one solid button here
-            b.Click += (_, _) => { _filter = index; Filters(); ShowActivity(); };
+            AutomationProperties.SetHelpText(b, $"Show {label.ToLowerInvariant()} in the activity list.");
+            if (_filter == index) { b.Style = (Style)FindResource("Primary"); AutomationProperties.SetItemStatus(b, "Selected"); }   // the chosen view is the one solid button here; a screen reader is told too
+            b.Click += (_, _) => { _filter = index; Filters(); FilterBar.Children[index].Focus(); ShowActivity(); };   // the row was rebuilt: the keyboard stays on the choice just made
             FilterBar.Children.Add(b);
         }
     }
@@ -347,19 +425,26 @@ public partial class MainWindow : Window
         var more = (d?.Incident.Members.Count ?? 0) - 1;
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 0, 0, 0) };
-        var ask = new Button { Content = "Decide", Margin = new Thickness(0, 0, 8, 0) };   // says what it does
+        var ask = new Button { Content = "Decide", Margin = new Thickness(0, 0, 8, 0) };   // says what it does; the owner rejected "Was this you?" as a button (2026-12-22)
         ask.Click += (_, _) => Decide(a.Id, isAlert: true, a.Title);
         var details = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         var open = new Button { Content = "Details" };
+        var title = Display.Compact(a.Title, 120);
+        AutomationProperties.SetName(ask, "Decide about alert: " + title);
+        AutomationProperties.SetHelpText(ask, "Choose what GhostFence should do about this alert.");
+        AutomationProperties.SetName(open, "Details of alert: " + title);
+        AutomationProperties.SetHelpText(open, "Shows or hides the explanation under this alert.");
+        void Fill(IncidentDetail full)
+        {
+            foreach (var line in full.Narrative.Split('\n')) details.Children.Add(Quiet(Display.Detail(line.TrimEnd('\r'), 400)));
+            _expanded.Add(a.Id);
+        }
         open.Click += async (_, _) =>
         {
-            if (details.Children.Count > 0) { details.Children.Clear(); return; }
-            await Guarded(async () =>
-            {
-                var full = await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token);
-                foreach (var line in full.Narrative.Split('\n')) details.Children.Add(Quiet(Display.Detail(line.TrimEnd('\r'), 400)));
-            });
+            if (details.Children.Count > 0) { details.Children.Clear(); _expanded.Remove(a.Id); return; }
+            await Guarded(async () => Fill(await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token)));
         };
+        if (d is not null && _expanded.Contains(a.Id)) Fill(d);
         buttons.Children.Add(ask);
         buttons.Children.Add(open);
         DockPanel.SetDock(buttons, Dock.Right);
@@ -368,7 +453,7 @@ public partial class MainWindow : Window
         var chip = Severity(a.Severity);
         DockPanel.SetDock(chip, Dock.Left);
         head.Children.Add(chip);
-        head.Children.Add(new TextBlock { Text = Display.Compact(a.Title, 120), FontFamily = (FontFamily)FindResource("Display"), FontSize = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        head.Children.Add(new TextBlock { Text = title, FontFamily = (FontFamily)FindResource("Display"), FontSize = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         var text = new StackPanel();
         text.Children.Add(head);
         if (first is not null)
@@ -401,8 +486,9 @@ public partial class MainWindow : Window
         body.Children.Add(details);
 
         // Critical and High earn the red edge; Medium keeps the ordinary one.
-        var card = new Border { Style = (Style)FindResource("Card"), Child = body, Padding = new Thickness(16, 12, 16, 12) };
+        var card = new CardBorder { Style = (Style)FindResource("Card"), Child = body, Padding = new Thickness(16, 12, 16, 12) };
         if (Tone(a.Severity) is { } tone) { card.BorderThickness = new Thickness(1.5); card.SetResourceReference(Border.BorderBrushProperty, tone); }
+        AutomationProperties.SetName(card, $"{a.Severity} alert: {title}. {Display.Compact(a.Why, 300)} Evidence: {a.Evidence}.");   // the severity is a word here, not only the red edge
         return card;
     }
 
@@ -413,33 +499,47 @@ public partial class MainWindow : Window
         var flagged = _open.Items.Where(i => i.Notable && !_inAlert.Contains(i.Key) && !(Look.IsEvent(i.Category) && Look.OlderThan(i.Since, TimeSpan.FromDays(7)))).ToList();
         _flagged = flagged.Count;
         ReviewSub.Text = flagged.Count == 0 ? "Nothing to review." : "These did not raise an alert. Look at them when you have a minute.";
+        var sig = string.Join('\n', flagged.Take(60).Select(i => $"{i}|{Age(i.Since)}")) + "|" + flagged.Count;
+        if (sig == _reviewSig) return;   // unchanged: keep the rows (and the scroll position) as they are
+        _reviewSig = sig;
         ReviewList.Children.Clear();
         foreach (var i in flagged.Take(60)) ReviewList.Children.Add(ReviewRow(i));
         if (flagged.Count > 60) ReviewList.Children.Add(Quiet($"+{flagged.Count - 60} more"));
     }
 
-    private FrameworkElement Pictogram(string target, string category) => Look.IconOf(target) is { } image
-        ? new Image { Source = image, Width = 32, Height = 32 }
-        : new TextBlock { Text = category switch { "Service" => "\uE713", "ScheduledTask" => "\uE823", "Autorun" or "Startup" => "\uE7E8", "Event" => "\uE7BA", _ => "\uE8A5" }, FontFamily = (FontFamily)FindResource("Glyphs"), FontSize = 24, Width = 32 };
+    private FrameworkElement Pictogram(string target, string category)
+    {
+        FrameworkElement p = Look.IconOf(target) is { } image
+            ? new Image { Source = image, Width = 32, Height = 32 }
+            : new TextBlock { Text = category switch { "Service" => "\uE713", "ScheduledTask" => "\uE823", "Autorun" or "Startup" => "\uE7E8", "Event" => "\uE7BA", _ => "\uE8A5" }, FontFamily = (FontFamily)FindResource("Glyphs"), FontSize = 24, Width = 32 };
+        AutomationProperties.SetName(p, (category == "Event" ? "Windows event" : Look.CategoryName(category)) + " icon");   // a glyph would be read as a stray character
+        return p;
+    }
 
     private Border ReviewRow(OpenItem i)
     {
         var row = new DockPanel();
+        var subject = Look.IsEvent(i.Category) ? Look.EventTitle(i.Reasons) : Look.Name(i.Target);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         if (Look.IsLocalFile(i.Target))
         {
             var folder = new Button { Content = "Open folder", Margin = new Thickness(0, 0, 8, 0) };
             folder.Click += (_, _) => Process.Start("explorer.exe", $"/select,\"{i.Target}\"");
+            AutomationProperties.SetName(folder, "Open folder of " + subject);
             buttons.Children.Add(folder);
         }
         var more = new Button { Content = "Details", Margin = new Thickness(0, 0, 8, 0) };
+        AutomationProperties.SetName(more, "Details of " + subject);
+        AutomationProperties.SetHelpText(more, "Opens a window with everything GhostFence recorded about it.");
         more.Click += (_, _) => new DetailsWindow(i) { Owner = this }.Show();
         buttons.Children.Add(more);
         if (!Look.IsEvent(i.Category))   // an event is something that happened, not a file or setting to trust
         {
             var trust = new Button { Content = "Trust" };
             trust.Click += (_, _) => Decide(i.Key, isAlert: false, i.Target);
+            AutomationProperties.SetName(trust, "Trust " + subject);
+            AutomationProperties.SetHelpText(trust, "Shows what trusting it means; nothing changes until you confirm.");
             buttons.Children.Add(trust);
         }
         DockPanel.SetDock(buttons, Dock.Right);
@@ -467,7 +567,9 @@ public partial class MainWindow : Window
         text.Children.Add(kind);
         row.Children.Add(text);
 
-        return new Border { Style = (Style)FindResource("Card"), Child = row, Padding = new Thickness(16, 12, 16, 10) };
+        var card = new CardBorder { Style = (Style)FindResource("Card"), Child = row, Padding = new Thickness(16, 12, 16, 10) };
+        AutomationProperties.SetName(card, $"Review item: {subject}. {(isEvent ? "Windows event" : Look.Kind(i.Class))}, first seen {Age(i.Since)}.");
+        return card;
     }
 
     private void Decide(string target, bool isAlert, string subject)
@@ -500,6 +602,9 @@ public partial class MainWindow : Window
     /// <summary>New things first, one row each with how often and when; the usual background (happens often, or for days) is folded under one line.</summary>
     private void ShowSeen()
     {
+        var sig = $"{_seenUsualOpen}{_seenLogsOpen}{DateTime.Today.Ticks}|" + string.Join('\n', (_seenPage?.Items ?? []).Select(x => $"{x.Title}|{x.Label}|{x.What}|{x.Count}|{x.LastTs}|{x.Usual}"));
+        if (sig == _seenSig) return;   // unchanged: keep the rows and their scroll bars as they are
+        _seenSig = sig;
         SeenList.Children.Clear();
         var all = _seenPage?.Items ?? [];
         if (all.Count == 0 && !(_seenPage?.Items.Count > 0)) { SeenList.Children.Add(Quiet("Nothing recorded yet. Failed sign-ins, sign-ins from your own network and other small things will appear here.")); return; }
@@ -512,7 +617,8 @@ public partial class MainWindow : Window
         if (fresh.Count > 0) SeenList.Children.Add(new ScrollViewer { Content = SeenCard(fresh), MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });   // roomy, with its own scroll bar once it fills
 
         var toggle = new Button { Content = _seenUsualOpen ? "Hide routine activity" : $"Show routine activity ({usual.Sum(x => x.Count):N0} events in {usual.Count} kinds)", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 8) };
-        toggle.Click += (_, _) => { _seenUsualOpen = !_seenUsualOpen; ShowSeen(); };
+        toggle.Tag = "usual";
+        toggle.Click += (_, _) => { _seenUsualOpen = !_seenUsualOpen; ShowSeen(); SeenList.Children.OfType<Button>().FirstOrDefault(x => (string?)x.Tag == "usual")?.Focus(); };   // the list was rebuilt: the keyboard stays on the toggle
         if (usual.Count > 0)
         {
             SeenList.Children.Add(Heading("Routine activity", "Happens often or has been going on for days, such as your own tools starting programs."));
@@ -522,7 +628,8 @@ public partial class MainWindow : Window
         if (logs.Count > 0)
         {
             var more = new Button { Content = _seenLogsOpen ? "Hide Windows log records" : $"Show Windows log records ({logs.Sum(x => x.Count):N0} events in {logs.Count} kinds)", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 8) };
-            more.Click += (_, _) => { _seenLogsOpen = !_seenLogsOpen; ShowSeen(); };
+            more.Tag = "logs";
+            more.Click += (_, _) => { _seenLogsOpen = !_seenLogsOpen; ShowSeen(); SeenList.Children.OfType<Button>().FirstOrDefault(x => (string?)x.Tag == "logs")?.Focus(); };
             SeenList.Children.Add(Heading("Windows log records", "Plain records from the other Windows logs GhostFence reads. Kept for reference; none of them is an alert."));
             SeenList.Children.Add(more);
             if (_seenLogsOpen) SeenList.Children.Add(SeenCard(logs));
@@ -555,6 +662,8 @@ public partial class MainWindow : Window
             count.Children.Add(Cell(x.Count == 1 ? "once" : $"{x.Count:N0} times", right: true));
             count.Children.Add(Cell(x.Count == 1 ? when : $"last {when}", quiet: true, right: true));
             var details = new Button { Content = "Details", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            AutomationProperties.SetName(details, "Details of minor event: " + x.Title);
+            AutomationProperties.SetHelpText(details, $"Opens what GhostFence recorded; it happened {(x.Count == 1 ? "once" : $"{x.Count:N0} times")}.");
             var group = x;
             details.Click += (_, _) => new MinorEventWindow(group) { Owner = this }.ShowDialog();
             rows.Children.Add(TableRow(SeenColumns, text, count, details));
@@ -579,6 +688,9 @@ public partial class MainWindow : Window
     {
         var flagged = _open.Items.Select(i => i.Key).ToHashSet();
         var rows = _rows.Values.Reverse().Where(r => _filter switch { 2 => true, 1 => Look.IsDecision(r.Payload), _ => !Look.IsQuietFinding(r.Payload, flagged) && !Look.IsHousekeeping(r.Payload) }).ToList();
+        var sig = $"{_filter}|{_olderExists}|{DateTime.Today.Ticks}|{string.Join(',', flagged.Order())}|{string.Join(',', rows.Select(r => r.Seq))}";
+        if (sig == _activitySig) return;   // same rows, same filter: leave the page alone
+        _activitySig = sig;
         HistoryList.Children.Clear();
         if (rows.Count == 0)
             HistoryList.Children.Add(Quiet(_filter == 1 ? "You have not decided anything yet." : _olderExists ? "Nothing here in the newest records. Show older activity below." : "Nothing recorded yet."));

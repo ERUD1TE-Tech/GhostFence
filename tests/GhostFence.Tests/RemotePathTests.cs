@@ -3,7 +3,7 @@ using GhostFence.Engine;
 
 namespace GhostFence.Tests;
 
-/// <summary>T48: a sensor must never open a path on another computer, whoever wrote the value that names it.</summary>
+/// <summary>T48 (docs/THREAT_MODEL_F4.md threat 19): a sensor must never open a path on another computer, whoever wrote the value that names it.</summary>
 public sealed class RemotePathTests
 {
     [Theory]

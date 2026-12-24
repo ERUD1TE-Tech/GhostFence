@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace GhostFence.Engine;
 
 /// <summary>
-/// `config.json` in the service's data folder, written by the installer. Today it says one thing:
+/// `config.json` in the service's data folder, written by the installer (docs/DESIGN.md "Read pipe and client trust", F4c). Today it says one thing:
 /// which accounts besides SYSTEM and Administrators may read status over the read pipe, so a standard user's tray can show it.
 /// The folder is writable only by SYSTEM and Administrators (<see cref="DataDir.Secure"/> runs first), so reading it adds no new trust.
 /// Missing, unreadable or empty means administrators only. It never widens the control pipe: decisions stay elevated-only.

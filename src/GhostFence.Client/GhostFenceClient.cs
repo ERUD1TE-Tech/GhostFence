@@ -17,7 +17,7 @@ public sealed class ContractException(string code, string message, string? reaso
 public sealed class UntrustedServerException() : Exception("The program answering is not the installed GhostFence monitor.");
 
 /// <summary>
-/// Pipe client for the read-only API. One short connection per request: the server
+/// Pipe client for the read-only API (docs/DESIGN.md sections 9 and 9k). One short connection per request: the server
 /// closes idle connections after 30 s and allows only 4 at once, so a held connection would only be something to repair.
 /// Every failure becomes a <see cref="Reading{T}"/> state; nothing here throws into a UI thread.
 /// </summary>
@@ -28,13 +28,14 @@ public sealed class GhostFenceClient(Func<CancellationToken, Task<Stream>> conne
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(2);
     private int _id;
 
-    public GhostFenceClient(string pipeName = "ghostfence") : this(async ct =>
+    /// <param name="requireImage">Decision pipes set this: a server known only by its pipe owner is refused, since it is not authenticated.</param>
+    public GhostFenceClient(string pipeName = "ghostfence", bool requireImage = false) : this(async ct =>
     {
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {
             await pipe.ConnectAsync((int)ConnectTimeout.TotalMilliseconds, ct);
-            if (ServerIdentity.Check(pipe) == ServerIdentity.Verdict.Refused) throw new UntrustedServerException();   // before a single byte is sent
+            if (ServerIdentity.Check(pipe) is var v && (v == ServerIdentity.Verdict.Refused || (requireImage && v == ServerIdentity.Verdict.VerifiedByOwnerOnly))) throw new UntrustedServerException();   // before a single byte is sent
             return pipe;
         }
         catch (TimeoutException) { pipe.Dispose(); throw new FileNotFoundException("No GhostFence monitor is listening."); } // a missing pipe also times out
@@ -117,6 +118,33 @@ public sealed class GhostFenceClient(Func<CancellationToken, Task<Stream>> conne
         var r = await ReadAsync<StatusInfo>("status", null, last, ct);
         return r is { State: ReadingState.Known, Value.Monitor.State: "stale" or "unknown" }
             ? r with { State = ReadingState.Stale, Reason = r.Value.Monitor.State == "stale" ? Why.Stale : Why.NoReport } : r;
+    }
+
+    /// <summary>Settings from the read pipe, but never a plain known value while the monitor is stale or unknown (the same rule as <see cref="StatusAsync"/>).</summary>
+    public async Task<Reading<SettingsInfo>> GetSettings(Reading<SettingsInfo>? last = null, CancellationToken ct = default)
+    {
+        var r = await ReadAsync<SettingsInfo>("settings.get", null, last, ct);
+        if (r.State != ReadingState.Known) return r;
+        var st = await StatusAsync(null, ct);
+        return st.State == ReadingState.Known ? r : r with { State = st.State, Reason = st.Reason };
+    }
+
+    /// <summary>
+    /// Changes settings through the control pipe (build this client with the ctl pipe name and <c>requireImage: true</c>). Known = the monitor committed it and
+    /// this is the new effective state. A refusal is Unavailable with Reason "refused:&lt;why&gt;": "confirm_required" means call <see cref="PreviewSettings"/>, show it,
+    /// then pass it back as <paramref name="confirmed"/>. A monitor that is not running cannot execute the change, so it is never a plain success.
+    /// </summary>
+    public Task<Reading<SettingsInfo>> SetSettings(SettingsPatch patch, Reading<SettingsInfo>? last = null, DecisionPreview? confirmed = null, CancellationToken ct = default) =>
+        WriteAsync<SettingsInfo>("settings.set", confirmed is null ? patch : new { nonce = confirmed.Nonce, state_hash = confirmed.StateHash }, last, ct);
+
+    /// <summary>What a settings change would do, with the nonce to confirm it. Needed when the change lowers protection.</summary>
+    public Task<Reading<DecisionPreview>> PreviewSettings(SettingsPatch patch, CancellationToken ct = default) => WriteAsync<DecisionPreview>("settings.preview", patch, null, ct);
+
+    private async Task<Reading<T>> WriteAsync<T>(string method, object args, Reading<T>? last, CancellationToken ct)
+    {
+        try { return Reading<T>.Known(await CallAsync<T>(method, args, ct, 15_000), DateTime.UtcNow); }
+        catch (ContractException c) when (c.Code == "refused") { return (last ?? Reading<T>.Unknown()).Lost("refused:" + (c.Reason ?? "unknown")); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Failed(e, last); }
     }
 
     public Task<WaitResult> WaitAsync(long since, int timeoutMs, CancellationToken ct) =>

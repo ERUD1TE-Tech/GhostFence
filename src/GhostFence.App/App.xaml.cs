@@ -14,8 +14,10 @@ public partial class App : Application
         base.OnStartup(e);
         // One app per person: a second launch (the desktop shortcut again) just brings the first one's window up.
         // "--restart" (an elevated relaunch) waits for the old window to exit instead of running beside it, so there is never a second tray icon.
-        _one = new Mutex(false, @"Local\GhostFence.App");
-        _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GhostFence.App.Show");
+        // A rehearsal window (GHOSTFENCE_PIPE set, see MainWindow) gets its own names, so it never signals or waits on the real window.
+        var rehearsal = Environment.GetEnvironmentVariable("GHOSTFENCE_PIPE") is { Length: > 0 } p && p != "ghostfence" ? "." + p : "";
+        _one = new Mutex(false, @"Local\GhostFence.App" + rehearsal);
+        _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GhostFence.App.Show" + rehearsal);
         bool first;
         try { first = _one.WaitOne(e.Args.Contains("--restart") ? 15_000 : 0); }
         catch (AbandonedMutexException) { first = true; }   // the previous window died without releasing it: we own it now
@@ -27,7 +29,7 @@ public partial class App : Application
         window.Start();
     }
 
-    /// <summary>Light and dark follow Windows; high contrast uses only system colours.</summary>
+    /// <summary>Light and dark follow Windows; high contrast uses only system colours (docs/ux/tokens.md, from the owner's logo).</summary>
     private void Theme()
     {
         if (SystemParameters.HighContrast)
@@ -39,9 +41,11 @@ public partial class App : Application
             return;
         }
         Dark = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+        // A rehearsal window (its own pipe) may be shown in either theme without changing Windows' setting: GHOSTFENCE_THEME=dark|light.
+        if (Environment.GetEnvironmentVariable("GHOSTFENCE_PIPE") is { Length: > 0 } rp && rp != "ghostfence" && Environment.GetEnvironmentVariable("GHOSTFENCE_THEME") is ("dark" or "light") and var forced) Dark = forced == "dark";
         static Color Hex(string v) => (Color)ColorConverter.ConvertFromString(v);
         void Set(string key, string light, string dark) => Resources[key] = new SolidColorBrush(Hex(Dark ? dark : light));
-        // Cool near-black, one cyan accent, glass cards over a deep-blue background. It is a dark
+        // The window theme: cool near-black, one cyan accent, glass cards over a deep-blue background. It is a dark
         // theme; the light set below keeps the same hues so the window stays usable when Windows is light, but it was not designed or reviewed.
         Set("Bg", "#EEF2F6", "#0B0E12");
         Set("Rail", "#E2E8EF", "#0D1014");          // opaque on purpose: the title bar takes this colour

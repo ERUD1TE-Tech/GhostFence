@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace GhostFence.Tests;
 
-/// <summary>PathTrust: fake descriptors for every rule, plus real Windows paths so the check is not only tested against itself.</summary>
+/// <summary>PathTrust (docs/DESIGN.md 9o): fake descriptors for every rule, plus real Windows paths so the check is not only tested against itself.</summary>
 public class PathTrustTests
 {
     private const string Sys = PathTrust.SystemSid, Adm = PathTrust.AdministratorsSid, Ti = PathTrust.TrustedInstallerSid, Users = "S-1-5-32-545", Auth = "S-1-5-11";
@@ -36,6 +36,15 @@ public class PathTrustTests
     public void Default_install_shape_passes()
     {
         Assert.True(PathTrust.IsAdminOnly(Exe, Good(), out var why), why);
+    }
+
+    [Fact]
+    public void A_null_dacl_is_rejected()
+    {
+        // Measured 2026-12-24: .NET reports a null DACL as one Allow rule for Everyone (S-1-1-0) with every right (0xFFFFFFFF).
+        var f = Good().Set(Exe, Adm, A("S-1-1-0", unchecked((int)0xFFFFFFFF)));
+        Assert.False(PathTrust.IsAdminOnly(Exe, f, out var why));
+        Assert.StartsWith("file:", why);
     }
 
     [Fact]

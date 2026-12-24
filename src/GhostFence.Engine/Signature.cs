@@ -6,12 +6,14 @@ namespace GhostFence.Engine;
 
 /// <summary>Packaged = inside a signed MSIX package under the TrustedInstaller-owned WindowsApps root.
 /// Location-protected, but the package signature is NOT cryptographically verified here.</summary>
-public enum SigStatus { Valid, Unsigned, Invalid, Unresolved, Packaged }
+/// Expired = the signature is intact but the signing certificate is outside its validity period (or a time-stamp problem); not tampering.
+/// Unresolved = could not be read at all (a coverage gap).
+public enum SigStatus { Valid, Unsigned, Invalid, Unresolved, Packaged, Expired }
 
 public readonly record struct SigResult(SigStatus Status, string? Signer, bool ViaCatalog);
 
 /// <summary>
-/// Authenticode check that understands catalog signing: most Windows
+/// Authenticode check that understands catalog signing (docs/DESIGN.md §5): most Windows
 /// binaries are signed via .cat files, not embedded signatures. Revocation is NOT checked
 /// (offline-first, cache-only retrieval): chain-to-trusted-root and digest are verified.
 /// </summary>
@@ -31,11 +33,11 @@ public static class Signature
             var r = VerifyEmbedded(path);
             if (r == 0) return new(SigStatus.Valid, SignerOf(path), false);
             if (r is not (NoSignature or ProviderUnknown or SubjectFormUnknown))
-                return new(SigStatus.Invalid, null, false);
+                return new(IsCertTimeProblem(r) ? SigStatus.Expired : SigStatus.Invalid, null, false);   // signer stays null: fingerprints must not change
 
             var c = VerifyCatalog(path, fs, out var cat);
             if (c == 0) return new(SigStatus.Valid, SignerOf(cat!), true);
-            if (c != NoSignature) return new(SigStatus.Invalid, null, true);
+            if (c != NoSignature) return new(IsCertTimeProblem(c) ? SigStatus.Expired : SigStatus.Invalid, null, true);
             return IsPackaged(path, PackagesRoot) ? new(SigStatus.Packaged, null, false)
                                                   : new(SigStatus.Unsigned, null, false);
         }
@@ -44,6 +46,11 @@ public static class Signature
             return new(SigStatus.Unresolved, null, false);
         }
     }
+
+    /// <summary>CERT_E_EXPIRED, CERT_E_VALIDITYPERIODNESTING, TRUST_E_TIME_STAMP: the certificate's dates are the problem, not the file's bytes.
+    /// Digest mismatches (TRUST_E_BAD_DIGEST), untrusted roots and explicit distrust stay Invalid.</summary>
+    internal static bool IsCertTimeProblem(int code) =>
+        code == unchecked((int)0x800B0101) || code == unchecked((int)0x800B0102) || code == unchecked((int)0x80096005);
 
     private static readonly string PackagesRoot =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");

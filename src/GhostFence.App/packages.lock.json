@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "ghostfence.client": {
+        "type": "Project",
+        "dependencies": {
+          "GhostFence.Safety": "[1.0.0, )"
+        }
+      },
+      "ghostfence.safety": {
+        "type": "Project"
+      }
+    }
+  }
+}

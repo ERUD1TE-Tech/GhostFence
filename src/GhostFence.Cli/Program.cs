@@ -9,10 +9,16 @@ var dbIx = Array.IndexOf(args, "--db");
 var db = dbIx >= 0 && dbIx + 1 < args.Length ? args[dbIx + 1]
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GhostFence", "ghostfence.db");
 
-if (cmd is not ("inventory" or "baseline" or "diff" or "status" or "incidents" or "incident" or "propose" or "approve" or "undo" or "actions" or "ipc" or "trust" or "untrust" or "trusted" or "ack" or "diag" or "self" or "audit" or "logs"))
+if (cmd is not ("inventory" or "baseline" or "diff" or "status" or "incidents" or "incident" or "propose" or "approve" or "undo" or "actions" or "ipc" or "trust" or "untrust" or "trusted" or "ack" or "diag" or "self" or "audit" or "logs" or "ports" or "settings"))
 {
-    Console.Error.WriteLine("usage: ghostfence inventory|baseline|diff|status|diag [--days N] [--ui-logs DIR]|incidents|incident <id>|propose <incident>|approve <action>|undo <action>|actions [incident]|trust <incident|key> [--note T] [--yes]|untrust <id>|trusted|ack <incident>|ipc <method> [key=value...] [--db PATH] [--pipe NAME] [--all]");
+    Console.Error.WriteLine("usage: ghostfence settings [set key=value...]|ports|inventory|baseline|diff|status|diag [--days N] [--ui-logs DIR]|incidents|incident <id>|propose <incident>|approve <action>|undo <action>|actions [incident]|trust <incident|key> [--note T] [--yes]|untrust <id>|trusted|ack <incident>|ipc <method> [key=value...] [--db PATH] [--pipe NAME] [--all]");
     return 2;
+}
+
+if (cmd == "ports") // ghostfence ports : current TCP listeners + UDP endpoints (read-only snapshot; bind address is not remote reachability)
+{
+    foreach (var l in new NativeListenerSource().Read().OrderBy(l => l.Protocol).ThenBy(l => l.Port)) Console.WriteLine(Listeners.Describe(l));
+    return 0;
 }
 
 if (cmd == "ipc") // reference client for the running monitor's read-only local API
@@ -38,6 +44,18 @@ if (cmd == "ipc") // reference client for the running monitor's read-only local 
     Console.WriteLine(ipcReply ?? "(no reply)");
     return ipcReply is not null && ipcReply.Contains("\"ok\":true") ? 0 : 1;
 }
+
+var sub0 = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != db);
+var writes = cmd switch
+{
+    "audit" or "logs" => sub0 is "on" or "off",
+    "self" or "settings" => sub0 == "set",
+    "trust" => args.Contains("--yes"),
+    "untrust" or "ack" or "baseline" or "propose" or "approve" or "undo" => true,
+    _ => false,
+};
+if (writes && CliWriteGuard.Refusal(db, args.Contains(CliWriteGuard.OfflineFlag), CliWriteGuard.HostRunning) is { } refused)
+{ Console.Error.WriteLine(refused); return 2; }
 
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(db))!);
 using var store = new Store(db);
@@ -103,6 +121,25 @@ if (cmd == "logs") // ghostfence logs [status|on|off] : make sure the Windows lo
     { Console.Error.WriteLine(e.Message); return 2; }
 }
 
+if (cmd == "settings") // ghostfence settings | settings set key=value... (alert_level, feature.*, snooze_until, quiet_hours, digest; "" clears; expected:key=old is a compare-and-swap)
+{
+    if (sub0 == "set")
+    {
+        var pairs = args.Skip(2).Where(a => !a.StartsWith("--") && a != db && a.Contains('=')).Select(a => a.Split('=', 2)).ToList();
+        if (pairs.Count == 0) { Console.Error.WriteLine("usage: ghostfence settings set key=value... [expected:key=old]"); return 2; }
+        try
+        {
+            var changed = Settings.Set(store, new SettingsRequest(
+                pairs.Where(p => !p[0].StartsWith("expected:")).ToDictionary(p => p[0], p => p[1]),
+                pairs.Where(p => p[0].StartsWith("expected:")).ToDictionary(p => p[0][9..], p => p[1])), DateTime.UtcNow);
+            Console.WriteLine(changed.Count > 0 ? "Changed: " + string.Join(", ", changed) : "Nothing changed.");
+        }
+        catch (DecisionError e) { Console.Error.WriteLine(e.Message); return 2; }
+    }
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(Settings.Get(store, DateTime.UtcNow), new System.Text.Json.JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
+    return 0;
+}
+
 if (cmd == "incidents") // the alert unit: grouped, scored, explained
 {
     var list = Incidents.List(store, all);
@@ -124,16 +161,35 @@ if (cmd is "trust" or "untrust" or "trusted" or "ack")
 {
     var noteIx = Array.IndexOf(args, "--note");
     var note = noteIx >= 0 && noteIx + 1 < args.Length ? args[noteIx + 1] : "";
-    var target = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != db && a != note);
+    string? Opt(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+    var days = Opt("--days"); var outFile = Opt("--out"); var reason = Opt("--reason") ?? "";
+    var target = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != db && a != note && a != days && a != outFile && a != reason);
     var now = DateTime.UtcNow;
+    DateTime? expires = null;
+    if (cmd == "trust" && days is not null)
+    {
+        if (!int.TryParse(days, out var nDays) || nDays < 1) { Console.Error.WriteLine("--days needs a whole number of days, 1 or more."); return 2; }
+        expires = now.AddDays(nDays);
+    }
+    if (cmd == "trust" && target == "export")
+    {
+        var json = Trust.Export(store);
+        if (outFile is null) Console.WriteLine(json); else { File.WriteAllText(Path.GetFullPath(outFile), json); Console.WriteLine($"Wrote trust export to {Path.GetFullPath(outFile)}."); }
+        return 0;
+    }
     try
     {
         switch (cmd)
         {
             case "trusted":
-                var rows = Trust.List(store, all);
+                var rows = Trust.List(store, true).Where(t => all || t.Status(now) == "active").ToList();
                 if (rows.Count == 0) Console.WriteLine("No trust decisions.");
-                foreach (var t in rows) Console.WriteLine($"  trust {t.Id}  {(t.RevokedAt is null ? "active " : "revoked")} {t.Summary}{(t.Note.Length > 0 ? "  note: " + t.Note : "")}");
+                foreach (var t in rows)
+                    Console.WriteLine($"  trust {t.Id}  {t.Status(now),-7} created {t.CreatedAt[..10]}"
+                        + (t.ExpiresAt is null ? "" : $"  expires {t.ExpiresAt[..10]}")
+                        + (t.RevokedAt is null ? "" : $"  revoked {t.RevokedAt[..10]}{(t.RevokedReason is { Length: > 0 } rr ? " (" + rr + ")" : "")}")
+                        + $"  {t.Summary}{(t.Note.Length > 0 ? "  note: " + t.Note : "")}");
+                if (!all) Console.WriteLine("Showing active only. Add --all for expired and revoked.");
                 return 0;
             case "ack":
                 if (target is null) { Console.Error.WriteLine("usage: ghostfence ack <incident id>"); return 2; }
@@ -141,7 +197,7 @@ if (cmd is "trust" or "untrust" or "trusted" or "ack")
                 Console.WriteLine("Acknowledged. It stays hidden unless its severity escalates.");
                 return 0;
             case "untrust":
-                if (!long.TryParse(target, out var tid) || Trust.Revoke(store, tid, now) is null) { Console.Error.WriteLine("usage: ghostfence untrust <trust id> (see `ghostfence trusted`)"); return 2; }
+                if (!long.TryParse(target, out var tid) || Trust.Revoke(store, tid, now, null, reason) is null) { Console.Error.WriteLine("usage: ghostfence untrust <trust id> [--reason \"...\"] (see `ghostfence trusted`)"); return 2; }
                 Incidents.Refresh(store, now, consumeAlerts: false);
                 Console.WriteLine($"Trust {tid} revoked. The item is back in review.");
                 return 0;
@@ -154,7 +210,7 @@ if (cmd is "trust" or "untrust" or "trusted" or "ack")
                     Console.WriteLine("Nothing has been changed. Trust binds to these exact files/settings (path, hash, command line); any change resurfaces them. To record: add --yes");
                     return 0;
                 }
-                var made = Trust.Add(store, target, note, now);
+                var made = Trust.Add(store, target, note, now, expires);
                 Incidents.Refresh(store, now, consumeAlerts: false);
                 Console.WriteLine($"Recorded {made.Count} trust decision(s). Undo with `ghostfence untrust <id>`.");
                 return 0;
@@ -165,6 +221,8 @@ if (cmd is "trust" or "untrust" or "trusted" or "ack")
 
 // Response: GhostFence proposes, a person approves. Nothing here runs from the always-on service.
 var responder = new Responder(store, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(db))!, "quarantine"));
+if (cmd is "approve" or "undo")   // an action a crash left in flight is settled against the real state first, here, in the context that ran it
+    foreach (var settled in responder.Reconcile(DateTime.UtcNow)) Console.WriteLine($"  settled earlier action {settled.Id}: {settled.Status}");
 void Show(ResponseAction a) => Console.WriteLine($"  action {a.Id}  {a.Status,-9} {a.Preview}{(a.Detail.Length > 0 ? "\n             " + a.Detail : "")}");
 switch (cmd)
 {

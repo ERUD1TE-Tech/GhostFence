@@ -1,0 +1,119 @@
+{
+    "steps":  [
+                  {
+                      "at_ms":  0,
+                      "results":  {
+                                      "status":  {
+                                                     "protocol":  1,
+                                                     "schema":  8,
+                                                     "revision":  10,
+                                                     "alert_seq":  0,
+                                                     "now":  "2026-12-20T17:41:13.3605784Z",
+                                                     "monitor":  {
+                                                                     "state":  "running",
+                                                                     "updated_at":  "2026-12-20T17:41:11.4559047Z",
+                                                                     "age_seconds":  3
+                                                                 },
+                                                     "open_incidents":  0,
+                                                     "notable_findings":  0,
+                                                     "review_items":  0,
+                                                     "coverage":  [
+                                                                      {
+                                                                          "sensor":  "sensor:process",
+                                                                          "state":  "ok",
+                                                                          "items":  298,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:service",
+                                                                          "state":  "ok",
+                                                                          "items":  841,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:task",
+                                                                          "state":  "ok",
+                                                                          "items":  12,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:autorun",
+                                                                          "state":  "ok",
+                                                                          "items":  27,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      }
+                                                                  ],
+                                                     "diag":  {
+                                                                  "errors":  0,
+                                                                  "last_error_at":  null
+                                                              },
+                                                     "health":  [
+
+                                                                ]
+                                                 },
+                                      "incidents.list":  {
+                                                             "items":  [
+
+                                                                       ],
+                                                             "total":  0,
+                                                             "truncated":  false
+                                                         },
+                                      "incidents.pending":  {
+                                                                "items":  [
+
+                                                                          ],
+                                                                "total":  0,
+                                                                "truncated":  false
+                                                            },
+                                      "findings.open":  {
+                                                            "items":  [
+
+                                                                      ],
+                                                            "total":  0,
+                                                            "truncated":  false
+                                                        },
+                                      "health":  [
+
+                                                 ],
+                                      "record.list":  {
+                                                          "items":  [
+
+                                                                    ],
+                                                          "truncated":  false
+                                                      },
+                                      "ledger.verify":  {
+                                                            "intact":  true,
+                                                            "broken_at":  null
+                                                        },
+                                      "trust.list":  {
+                                                         "items":  [
+
+                                                                   ],
+                                                         "total":  0,
+                                                         "truncated":  false
+                                                     },
+                                      "actions.list":  {
+                                                           "items":  [
+
+                                                                     ],
+                                                           "total":  0,
+                                                           "truncated":  false
+                                                       }
+                                  }
+                  }
+              ],
+    "name":  "settings-down",
+    "drop_after_ms":  200
+}

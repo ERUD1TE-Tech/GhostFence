@@ -1,4 +1,4 @@
-# Builds the app's artwork from the project icon:
+# Builds the app's artwork from the project icon (docs\brand\ghostfence-icon.png: the hooded shield with the padlock, transparent outside):
 #   src\GhostFence.App\emblem.png      the icon centred on a square transparent canvas (window, rail)
 #   src\GhostFence.App\ghostfence.ico  16 to 256 px for the exe, the shortcuts and the tray
 # Run again after changing the icon.
@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'src\GhostFence.App'
-$icon = [Drawing.Image]::FromFile((Join-Path $root 'assets\ghostfence-icon.png'))
+$icon = [Drawing.Image]::FromFile((Join-Path $root 'docs\brand\ghostfence-icon.png'))
 
 # The icon scaled to fit a square canvas of $Size with $Pad pixels around it, keeping its proportions, on a transparent background.
 function New-Square([int]$Size, [int]$Pad) {

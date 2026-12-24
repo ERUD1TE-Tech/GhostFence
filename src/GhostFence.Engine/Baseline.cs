@@ -37,7 +37,7 @@ public sealed record Finding(string Key, Category Category, FindingClass Class, 
     string[] Reasons, Observation? Current);
 
 /// <summary>
-/// Baseline = "seen at install", NOT "known good". Diff is a pure
+/// Baseline = "seen at install", NOT "known good" (docs/DESIGN.md §4). Diff is a pure
 /// comparison of the baseline table against a fresh scan: no event history is consulted.
 /// </summary>
 public static class Baseline
@@ -52,26 +52,50 @@ public static class Baseline
         s.Exec("DELETE FROM baseline_state", tx);
         foreach (var o in items)
             s.Exec("""
-                INSERT OR REPLACE INTO baseline_state(key,category,baselined_at,fingerprint,exe_path,command_line,hash,signer,sig_status)
-                VALUES($k,$c,$t,$f,$p,$cmd,$h,$sg,$st)
+                INSERT OR REPLACE INTO baseline_state(key,category,baselined_at,fingerprint,exe_path,command_line,hash,signer,sig_status,fp_version)
+                VALUES($k,$c,$t,$f,$p,$cmd,$h,$sg,$st,$v)
                 """, tx, ("$k", o.EntityKey), ("$c", o.Category.ToString()), ("$t", Store.Iso(scan.TimeUtc)),
                 ("$f", o.Fingerprint), ("$p", o.ExecutablePath), ("$cmd", o.CommandLine), ("$h", o.Hash),
-                ("$sg", o.Signer), ("$st", o.SignatureStatus));
+                ("$sg", o.Signer), ("$st", o.SignatureStatus), ("$v", SchemaInfo.FingerprintVersion));
         tx.Commit();
         Ledger.Append(s, $"baseline entities={items.Count} categories={string.Join(',', items.Select(i => i.Category).Distinct())}", scan.TimeUtc);
         return items.Count;
     }
 
     private sealed record Row(string Key, Category Category, string Fingerprint, string? Path, string? Cmd,
-        string? Hash, string? Signer, string? Sig);
+        string? Hash, string? Signer, string? Sig, int Version);
+
+    /// <summary>A version-1 row is compared by version 1 of the new observation, so the formula change alone is never a change.</summary>
+    private static bool Same(Row b, Observation o) => b.Fingerprint == (b.Version == 1 ? o.FingerprintV1 : o.FingerprintV2);
+
+    /// <summary>
+    /// Fingerprint schema upgrade. A version-1 baseline row whose item is unchanged under version 1 is rewritten to version 2 with no finding and no
+    /// alert (the migration must not flood). Only a real version-1 difference stays a change; after this, a version-2 difference is one too.
+    /// </summary>
+    public static int Upgrade(Store s, Scan scan)
+    {
+        var old = s.Rows("SELECT key,fingerprint FROM baseline_state WHERE fp_version=1").ToDictionary(r => (string)r[0]!, r => (string)r[1]!);
+        if (old.Count == 0) return 0;
+        var n = 0;
+        using var tx = s.Conn.BeginTransaction();
+        foreach (var o in scan.Observations)
+            if (o.Category != Category.Process && old.TryGetValue(o.EntityKey, out var fp) && fp == o.FingerprintV1)
+            {
+                s.Exec("UPDATE baseline_state SET fingerprint=$f, fp_version=2 WHERE key=$k AND fp_version=1", tx, ("$f", o.FingerprintV2), ("$k", o.EntityKey));
+                n++;
+            }
+        if (n > 0) Ledger.Append(s, $"fingerprint schema upgraded {n} items", scan.TimeUtc, tx);
+        tx.Commit();
+        return n;
+    }
 
     public static bool Exists(Store s) => (long)s.Scalar("SELECT COUNT(*) FROM baseline_state")! > 0;
 
     public static List<Finding> Diff(Store s, Scan scan)
     {
-        var baseline = s.Rows("SELECT key,category,fingerprint,exe_path,command_line,hash,signer,sig_status FROM baseline_state")
+        var baseline = s.Rows("SELECT key,category,fingerprint,exe_path,command_line,hash,signer,sig_status,fp_version FROM baseline_state")
             .Select(r => new Row((string)r[0]!, Enum.Parse<Category>((string)r[1]!), (string)r[2]!,
-                r[3] as string, r[4] as string, r[5] as string, r[6] as string, r[7] as string))
+                r[3] as string, r[4] as string, r[5] as string, r[6] as string, r[7] as string, (int)(long)r[8]!))
             .ToDictionary(r => r.Key);
         var current = scan.Observations.Where(o => o.Category != Category.Process).ToDictionary(o => o.EntityKey);
         var complete = scan.Complete;
@@ -81,9 +105,9 @@ public static class Baseline
         var self = SelfFiles.Load(s);
         foreach (var o in current.Values)
         {
-            if (self.Count > 0 && SelfFiles.Recognises(self, o)) continue;   // GhostFence's own recorded file: no finding
+            if (self.Count > 0 && SelfFiles.Recognises(self, o)) continue;   // GhostFence's own recorded file: no finding (docs/DESIGN.md 9o)
             if (!baseline.TryGetValue(o.EntityKey, out var b)) findings.Add(Classify(o));
-            else if (b.Fingerprint != o.Fingerprint) findings.Add(Changed(b, o));
+            else if (!Same(b, o)) findings.Add(Changed(b, o));
         }
         foreach (var b in baseline.Values)
         {
@@ -108,6 +132,8 @@ public static class Baseline
         else if (writable) reasons.Add("user_writable_path");
         if (sig is "Unsigned") reasons.Add("unsigned");
         if (sig is "Invalid") reasons.Add("invalid_signature");
+        if (sig is "Expired") reasons.Add("signature_expired");
+        if (sig is "Unresolved" && o.ExecutablePath is not null) reasons.Add("signature_unchecked");
         if (persistence) reasons.Add("persistence");
         if (o.ExecutablePath is null && persistence) reasons.Add("no_executable");
         if (IsHijackPoint(o)) reasons.Add("hijack_point");
@@ -128,7 +154,9 @@ public static class Baseline
         if (b.Hash != o.Hash) reasons.Add("hash_changed");
         if (b.Cmd != o.CommandLine) reasons.Add("command_changed");
         if (b.Signer != o.Signer) reasons.Add("signer_changed");
-        if (b.Sig == "Valid" && o.SignatureStatus != "Valid") reasons.Add("signature_lost");
+        if (b.Sig == "Valid" && o.SignatureStatus is not ("Valid" or "Expired" or "Unresolved")) reasons.Add("signature_lost");   // expired = still signed; unresolved = could not look, not "lost"
+        if (o.SignatureStatus == "Expired") reasons.Add("signature_expired");
+        if (o.SignatureStatus == "Unresolved" && o.ExecutablePath is not null) reasons.Add("signature_unchecked");
         if (o.SignatureStatus is "Unsigned" or "Invalid") reasons.Add(o.SignatureStatus == "Invalid" ? "invalid_signature" : "unsigned");
         if (PathRules.IsRemote(o.ExecutablePath)) reasons.Add("network_path");
         else if (PathRules.IsUserWritable(o.ExecutablePath)) reasons.Add("user_writable_path");

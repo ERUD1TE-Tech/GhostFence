@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace GhostFence.Client;
 
 /// <summary>
-/// The UI's own black box, for the weekly review: one JSON line per event in
+/// The UI's own black box, for the weekly review (docs/WEEKLY_REVIEW.md): one JSON line per event in
 /// <c>%LOCALAPPDATA%\GhostFence\ui-diag-&lt;process&gt;.jsonl</c> (one file per UI process, so two processes never contend for one
 /// file). Codes and counts only: never alert titles, paths or command lines. Capped (one rolled file), local, never sent
 /// anywhere, and it can never throw into the UI. <c>ghostfence diag</c> reads these files and merges them into its report.

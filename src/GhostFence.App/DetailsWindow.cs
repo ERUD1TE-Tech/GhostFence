@@ -35,6 +35,8 @@ internal sealed class DetailsWindow : Window
         MinWidth = 520;
         MinHeight = 400;
         Look.Frame(this);
+        Look.KeepFocus(this);
+        System.Windows.Automation.AutomationProperties.SetName(this, "Details: " + (Look.IsEvent(item.Category) ? Look.EventTitle(item.Reasons) : Look.Name(item.Target)));
         SetResourceReference(FontFamilyProperty, "Sans");
         System.Windows.Media.TextOptions.SetTextFormattingMode(this, System.Windows.Media.TextFormattingMode.Display);
         FontSize = 14;

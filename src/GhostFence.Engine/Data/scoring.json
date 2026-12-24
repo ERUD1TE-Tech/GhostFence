@@ -5,9 +5,14 @@
     "new_entity":         { "weight": 0.05, "text": "it was not there when GhostFence first looked at this computer" },
     "persistence":        { "weight": 0.20, "text": "it is set to start again on its own after a restart or sign-in" },
     "unsigned":           { "weight": 0.35, "text": "it has no valid digital signature, so its publisher cannot be checked" },
-    "invalid_signature":  { "weight": 0.60, "text": "its digital signature is present but does not check out, so the file may have been altered" },
+    "invalid_signature":  { "weight": 0.60, "text": "its digital signature is present but does not match the file or comes from an untrusted source, so the file may have been altered" },
     "user_writable_path": { "weight": 0.25, "text": "it lives in a folder that ordinary users and programs can write to" },
     "network_path":       { "weight": 0.35, "text": "it runs from another computer on the network, so someone else controls the file and GhostFence cannot inspect it" },
+    // Signature outcomes, three different things. Verified-bad (above): the bytes or signature do not match. Expired certificate: the file's
+    // signature is intact but the signing certificate is outside its validity period (or not time-stamped): weak, and not evidence of tampering.
+    // Unchecked: GhostFence could not read the file or its signature (another user's profile, a locked file): a gap in checking, not a finding about the file.
+    "signature_expired":  { "weight": 0.10, "text": "its signing certificate is outside its validity period (expired, or the signature was never time-stamped); this does not by itself suggest the file was changed" },
+    "signature_unchecked": { "weight": 0.02, "text": "GhostFence could not read this file's signature, so it has not been checked (a gap in checking, not a sign of a problem)" },
     "signer_changed":     { "weight": 0.45, "text": "it is now signed by a different publisher than before" },
     "signature_lost":     { "weight": 0.50, "text": "it used to have a valid signature and no longer does" },
     "hash_changed":       { "weight": 0.10, "text": "the file's contents changed" },
@@ -57,9 +62,26 @@
     "valid_signature":     { "weight": 0.50, "text": "it has a valid digital signature" },
     "packaged_signature":  { "weight": 0.30, "text": "it is part of an installed app package" },
     "known_publisher":     { "weight": 0.30, "text": "its publisher is already common on this computer" },
-    "update_like":         { "weight": 0.60, "text": "it looks like a normal update from the same publisher" }
+    "update_like":         { "weight": 0.60, "text": "it looks like a normal update from the same publisher" },
+    "vendor_location":     { "weight": 0.50, "text": "its signature verifies and it is in the folder where that publisher's program normally lives" }
   },
+  // Coverage gap: when a member's signature could not be read, findings whose only drivers are the factors below (all of them true of a new,
+  // persistent program in a normal user folder) cannot score above `cap` (Medium, below the alert line). Anything else in the incident lifts the cap.
+  // The incident is still recorded and shown, with the reason.
+  "coverage_gap": {
+    "cap": 45,
+    "factors": ["new_entity", "persistence", "user_writable_path", "chain_program_then_persistence", "signature_unchecked", "runs_as_system"]
+  },
+  // Known vendors. A reducer applies ONLY when the signature verifies, the signer is exactly this publisher, AND the file is under one of these
+  // folders (regex over the full path, anchored at the start, case-insensitive). The same name in Temp or Downloads gets nothing.
+  "vendors": [
+    { "name": "Microsoft OneDrive", "signer": "Microsoft Corporation", "paths": [
+      "^[a-z]:\\\\users\\\\[^\\\\]+\\\\appdata\\\\local\\\\microsoft\\\\onedrive\\\\",
+      "^[a-z]:\\\\program files( \\(x86\\))?\\\\microsoft onedrive\\\\" ] }
+  ],
   "bands": { "medium": 30, "high": 60, "critical": 85 },
+  // Critical gate: a score of 85+ also needs at least one factor of this weight or more; a pile of weak signals tops out at High (84).
+  "critical_needs_weight": 0.40,
   "min_incident_risk": 30,
   "alert_risk": 60,
   "confidence": {

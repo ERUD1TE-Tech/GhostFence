@@ -1,0 +1,193 @@
+{
+    "steps":  [
+                  {
+                      "at_ms":  0,
+                      "results":  {
+                                      "status":  {
+                                                     "protocol":  1,
+                                                     "schema":  8,
+                                                     "revision":  10,
+                                                     "alert_seq":  0,
+                                                     "now":  "2026-12-20T17:41:13.3605784Z",
+                                                     "monitor":  {
+                                                                     "state":  "running",
+                                                                     "updated_at":  "2026-12-20T17:41:11.4559047Z",
+                                                                     "age_seconds":  3
+                                                                 },
+                                                     "open_incidents":  0,
+                                                     "notable_findings":  0,
+                                                     "review_items":  0,
+                                                     "coverage":  [
+                                                                      {
+                                                                          "sensor":  "sensor:process",
+                                                                          "state":  "ok",
+                                                                          "items":  298,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:service",
+                                                                          "state":  "ok",
+                                                                          "items":  841,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:task",
+                                                                          "state":  "ok",
+                                                                          "items":  12,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      },
+                                                                      {
+                                                                          "sensor":  "sensor:autorun",
+                                                                          "state":  "ok",
+                                                                          "items":  27,
+                                                                          "hidden":  0,
+                                                                          "uninspected":  0,
+                                                                          "updated_at":  "2026-12-20T17:41:07.4712692Z",
+                                                                          "age_seconds":  5
+                                                                      }
+                                                                  ],
+                                                     "diag":  {
+                                                                  "errors":  0,
+                                                                  "last_error_at":  null
+                                                              },
+                                                     "health":  [
+
+                                                                ]
+                                                 },
+                                      "incidents.list":  {
+                                                             "items":  [
+
+                                                                       ],
+                                                             "total":  0,
+                                                             "truncated":  false
+                                                         },
+                                      "incidents.pending":  {
+                                                                "items":  [
+
+                                                                          ],
+                                                                "total":  0,
+                                                                "truncated":  false
+                                                            },
+                                      "findings.open":  {
+                                                            "items":  [
+
+                                                                      ],
+                                                            "total":  0,
+                                                            "truncated":  false
+                                                        },
+                                      "health":  [
+
+                                                 ],
+                                      "record.list":  {
+                                                          "items":  [
+
+                                                                    ],
+                                                          "truncated":  false
+                                                      },
+                                      "ledger.verify":  {
+                                                            "intact":  true,
+                                                            "broken_at":  null
+                                                        },
+                                      "trust.list":  {
+                                                         "items":  [
+
+                                                                   ],
+                                                         "total":  0,
+                                                         "truncated":  false
+                                                     },
+                                      "actions.list":  {
+                                                           "items":  [
+
+                                                                     ],
+                                                           "total":  0,
+                                                           "truncated":  false
+                                                       },
+                                      "settings.get":  {
+                                                           "schema":  1,
+                                                           "alert_level":  "balanced",
+                                                           "features":  [
+                                                                            {
+                                                                                "key":  "feature.listening_ports",
+                                                                                "label":  "Listening ports",
+                                                                                "description":  "Notices when a program starts listening for connections from other computers.",
+                                                                                "state":  "off",
+                                                                                "locked":  true,
+                                                                                "reason":  "not available yet"
+                                                                            },
+                                                                            {
+                                                                                "key":  "feature.process_audit",
+                                                                                "label":  "Process creation",
+                                                                                "description":  "Records which program started which, so a new one can be explained.",
+                                                                                "state":  "on",
+                                                                                "locked":  false,
+                                                                                "reason":  null
+                                                                            },
+                                                                            {
+                                                                                "key":  "feature.event_logs",
+                                                                                "label":  "Windows event logs",
+                                                                                "description":  "Reads the Security, System and PowerShell logs for signs of tampering.",
+                                                                                "state":  "on",
+                                                                                "locked":  false,
+                                                                                "reason":  null
+                                                                            },
+                                                                            {
+                                                                                "key":  "feature.minor_events",
+                                                                                "label":  "Minor events",
+                                                                                "description":  "Keeps small events, such as failed sign-ins, for the Minor events page.",
+                                                                                "state":  "off",
+                                                                                "locked":  false,
+                                                                                "reason":  null
+                                                                            },
+                                                                            {
+                                                                                "key":  "core.autoruns",
+                                                                                "label":  "Startup entries, services and tasks",
+                                                                                "description":  "Registry run keys, services and scheduled tasks.",
+                                                                                "state":  "on",
+                                                                                "locked":  true,
+                                                                                "reason":  "core protection, always on"
+                                                                            }
+                                                                        ],
+                                                           "snooze_until":  null,
+                                                           "quiet_hours":  null,
+                                                           "digest":  "off",
+                                                           "would_interrupt_7d":  {
+                                                                                      "quiet":  2,
+                                                                                      "balanced":  5,
+                                                                                      "thorough":  14
+                                                                                  },
+                                                           "history":  [
+                                                                           {
+                                                                               "at":  "2026-12-23T05:36:46.5804466Z",
+                                                                               "what":  "feature.minor_events",
+                                                                               "old":  "on",
+                                                                               "new":  "off"
+                                                                           },
+                                                                           {
+                                                                               "at":  "2026-12-21T11:36:46.5804466Z",
+                                                                               "what":  "alert_level",
+                                                                               "old":  "thorough",
+                                                                               "new":  "balanced"
+                                                                           }
+                                                                       ]
+                                                       }
+                                  },
+                      "errors":  {
+                                     "settings.set":  {
+                                                          "code":  "refused",
+                                                          "reason":  "conflict",
+                                                          "message":  "Changed elsewhere."
+                                                      }
+                                 }
+                  }
+              ],
+    "name":  "settings-conflict"
+}

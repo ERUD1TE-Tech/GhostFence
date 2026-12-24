@@ -63,6 +63,7 @@ public static class IpcApi
             notable_findings = open.Count(f => f.Notable),
             review_items = open.Count,
             coverage = Findings.Coverage(s, now),
+            gaps = Findings.Gaps(s, now),
             diag = Diag.Recent(s, now),
             health = Findings.HealthRows(s),
         };
@@ -81,7 +82,7 @@ public static class IpcApi
         var since = Number(p, "since") ?? throw new IpcError("bad_request", "'since' (a revision) is required.");
         var end = Environment.TickCount64 + Math.Clamp(Number(p, "timeout_ms") ?? MaxWaitMs, 0, MaxWaitMs);
         var rev = s.Revision;
-        // Limit: polls the database revision once a second from a pool thread (at most MaxClients of them). Add an in-process
+        // ponytail: polls the database revision once a second from a pool thread (at most MaxClients of them). Add an in-process
         // wake-up from the Host loop if one second of latency ever matters.
         long left;
         while (rev == since && (left = end - Environment.TickCount64) > 0 && !ct.IsCancellationRequested)
@@ -213,9 +214,17 @@ public static class IpcApi
         "health" => Findings.HealthRows(s),
         "actions.list" => Capped(Responder.List(s, Text(p, "incident"))),
         "trust.list" => Capped(Trust.List(s, Flag(p, "all"))),
-        "ledger.verify" => Ledger.Verify(s) is { } broken ? new { intact = false, broken_at = (long?)broken } : new { intact = true, broken_at = (long?)null },
+        "ledger.verify" => LedgerVerify(s, p),
+        "settings.get" => Settings.Get(s, DateTime.UtcNow),
         _ => throw new IpcError("unknown_method", $"Unknown method '{method}'."),
     };
+
+    /// <summary>Without max_rows: full check. With it: oldest max_rows rows only; a partial result is never "intact" (intact=false, partial=true, status says how far it got).</summary>
+    private static object LedgerVerify(Store s, JsonElement p)
+    {
+        var r = Ledger.VerifyBounded(s, Number(p, "max_rows") is { } n and > 0 ? n : long.MaxValue);
+        return new { intact = r.Intact, broken_at = r.BrokenAt, partial = r.Partial, @checked = r.Checked, total = r.Total, status = r.Summary };
+    }
 
     internal static object Capped<T>(IEnumerable<T> all, int max = MaxList)
     {

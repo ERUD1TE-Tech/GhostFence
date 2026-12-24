@@ -22,7 +22,7 @@ public interface IFileSecurityReader
 }
 
 /// <summary>
-/// Is this executable somewhere only administrators can change? Used by the service to decide whether a pipe
+/// Is this executable somewhere only administrators can change (docs/DESIGN.md 9o)? Used by the service to decide whether a pipe
 /// client may be the decision window, by both clients to decide whether the server is the real Host, and by self-recognition.
 /// Rules: the final path must equal the given path (no junction, symlink or short name anywhere); the file and every directory above it
 /// must be owned by SYSTEM, Administrators or TrustedInstaller; nobody else may be allowed to write, append, delete or change the rules of the

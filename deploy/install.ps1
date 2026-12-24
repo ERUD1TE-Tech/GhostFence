@@ -19,6 +19,7 @@ if ($Log) { Start-Transcript -LiteralPath $Log | Out-Null }
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not $Source) { $Source = Join-Path $here '..\dist' }
 $name = 'GhostFence'
+. (Join-Path $here 'PathSafe.ps1')
 $files = 'GhostFence.Host.exe', 'ghostfence.exe', 'GhostFence.App.exe', 'e_sqlite3.dll'
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -49,17 +50,20 @@ Get-Process -Name 'GhostFence.App' -ErrorAction SilentlyContinue |
     ForEach-Object { if ($PSCmdlet.ShouldProcess('GhostFence window', 'Close for upgrade')) { Stop-Process -Id $_.Id -Force -Confirm:$false; $_.WaitForExit(10000) | Out-Null } }
 
 if ($PSCmdlet.ShouldProcess($InstallDir, 'Copy program files')) {
+    Assert-SafePath $InstallDir
     New-Item -ItemType Directory -Force $InstallDir | Out-Null
+    Assert-SafePath $InstallDir   # again after creation: nothing may have turned it into a link
+    # Owner and ACL on the still-empty folder BEFORE any file lands in it. SYSTEM and Administrators modify; Users read/execute only.
+    & icacls.exe $InstallDir /setowner '*S-1-5-32-544' | Out-Null
+    if ($LASTEXITCODE) { throw "icacls /setowner failed with exit code $LASTEXITCODE" }
+    & icacls.exe $InstallDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+    if ($LASTEXITCODE) { throw "icacls failed with exit code $LASTEXITCODE" }
     foreach ($f in $files) { Copy-Item (Join-Path $Source $f) $InstallDir -Force }
 }
 # The service binary runs as SYSTEM, so only SYSTEM and Administrators may modify it (Users: read/execute only).
 # Start the app (in the tray, no window) when anyone signs in: a machine-wide Run entry, so every profile gets it. The service itself already starts at boot.
 if ($PSCmdlet.ShouldProcess('HKLM Run', 'Start the GhostFence app at sign-in for all users')) {
     Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'GhostFence' -Value ('"{0}" --background' -f (Join-Path $InstallDir 'GhostFence.App.exe'))
-}
-if ($PSCmdlet.ShouldProcess($InstallDir, 'Restrict write access to SYSTEM and Administrators')) {
-    & icacls.exe $InstallDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-    if ($LASTEXITCODE) { throw "icacls failed with exit code $LASTEXITCODE" }
 }
 
 if ($PSCmdlet.ShouldProcess($name, $(if ($upgrade) { 'Reconfigure the service' } else { 'Create the service' }))) {
@@ -78,7 +82,7 @@ if ($Reader) {
     $data = Join-Path $env:ProgramData 'GhostFence'
     if ($PSCmdlet.ShouldProcess($data, "Lock the data folder and let $Reader read status")) {
         New-Item -ItemType Directory -Force $data | Out-Null
-        if ((Get-Item -LiteralPath $data -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$data is a link; refusing to use it." }
+        Assert-SafePath $data
         & icacls.exe $data /setowner '*S-1-5-32-544' | Out-Null
         if ($LASTEXITCODE) { throw "icacls /setowner failed with exit code $LASTEXITCODE" }
         & icacls.exe $data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
@@ -96,7 +100,7 @@ if ($PSCmdlet.ShouldProcess($name, 'Start the service and verify it answers on t
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         foreach ($f in $db, "$db-wal", "$db-shm") { if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f "$f.$stamp.bak" -Force } }
     }
-    # Record GhostFence's own files (path + hash) before the service starts, so an update never alerts about itself.
+    # Record GhostFence's own files (path + hash) before the service starts, so an update never alerts about itself (docs/DESIGN.md 9o).
     # Only when the data already exists: on a first install the first snapshot already contains them.
     if (Test-Path -LiteralPath $db) {
         & (Join-Path $InstallDir 'ghostfence.exe') self set --dir $InstallDir --db $db

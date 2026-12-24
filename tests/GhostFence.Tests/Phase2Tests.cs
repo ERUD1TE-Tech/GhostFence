@@ -264,7 +264,7 @@ public class PipelineTests
         Assert.Null(p.Ingest(item, T0));   // catch-up replay of the same record
         Assert.Equal(1L, t.Store.Scalar("SELECT COUNT(*) FROM observations"));
         Assert.Equal(1L, t.Store.Scalar("SELECT COUNT(*) FROM audit_ledger"));
-        Assert.Equal(Store.Iso(item.Obs.TimestampUtc), t.Store.Scalar("SELECT last_time FROM event_cursor WHERE channel='Security'"));
+        Assert.Equal(Store.Iso(item.Obs.TimestampUtc), t.Store.Scalar("SELECT last_time FROM event_bookmark WHERE channel='Security'"));
         Assert.Equal("open", t.Store.Scalar("SELECT status FROM findings"));
     }
 

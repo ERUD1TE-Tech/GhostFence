@@ -1,5 +1,5 @@
 <#
- Decision probe: does the control pipe behave as designed, against the PUBLISHED Host in console mode?
+ Decision probe: does the control pipe do what docs/DESIGN.md 9m says, against the PUBLISHED Host in console mode?
  It starts its own throwaway Host (own data folder, own pipe names, never a real Host's), adds one harmless autorun value for the current user
  (a copy of notepad.exe in the throwaway folder), waits for GhostFence to find it, then asks the control pipe to preview, trust and un-trust it.
  Elevated: every step must succeed and the ledger must show who decided. Not elevated: the only correct answer is the refusal "not_elevated",

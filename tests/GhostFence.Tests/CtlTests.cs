@@ -32,7 +32,7 @@ internal sealed class LoopThread : IDisposable
     public void Dispose() { _stop.Set(); _t.Join(); }
 }
 
-/// <summary>HintBus.Run: the only way the control pipe writes, so SQLite keeps one writer.</summary>
+/// <summary>HintBus.Run (docs/DESIGN.md 9m, gate 5): the only way the control pipe writes, so SQLite keeps one writer.</summary>
 public sealed class CommandQueueTests
 {
     [Fact]
@@ -82,6 +82,7 @@ public sealed class CommandQueueTests
         using var t = new TempStore(path);
         var bus = new HintBus();
         using var loop = new LoopThread(bus, path, pollMs: 0);
+        bus.Run(_ => 0, TimeSpan.FromSeconds(30));   // wait until the loop thread is up: the 200 ms below must measure a started command, not thread start-up under load
         var committed = false;
         var result = bus.Run(_ => { Thread.Sleep(800); committed = true; return 7; }, TimeSpan.FromMilliseconds(200));
         Assert.Equal(7, result);
@@ -265,7 +266,9 @@ public sealed class ClientGateTests
         Assert.Equal(ServerIdentity.Verdict.Verified, ServerIdentity.Judge(@"C:\Program Files\GhostFence\ghostfence-host.exe", me, _ => true));
         Assert.Equal(ServerIdentity.Verdict.Refused, ServerIdentity.Judge(null, me, _ => true));
         // A window without admin rights cannot look into the service: the pipe's owner answers instead, but never overrides a path it can see.
-        Assert.Equal(ServerIdentity.Verdict.Verified, ServerIdentity.Judge(null, me, _ => true, privilegedOwner: true));
+        var byOwner = ServerIdentity.Judge(null, me, _ => true, privilegedOwner: true);
+        Assert.Equal(ServerIdentity.Verdict.VerifiedByOwnerOnly, byOwner);
+        Assert.NotEqual(ServerIdentity.Verdict.Verified, byOwner);   // an unresolved image is not an authenticated server
         Assert.Equal(ServerIdentity.Verdict.Refused, ServerIdentity.Judge(@"C:\Users\bob\ghostfence-host.exe", me, _ => true, privilegedOwner: true));
         Assert.Equal(ServerIdentity.Verdict.Refused, ServerIdentity.Judge(@"C:\Users\bob\ghostfence-host.exe", me, _ => true));
         Assert.Equal(ServerIdentity.Verdict.Refused, ServerIdentity.Judge("ghostfence-host.exe", me, _ => true));
