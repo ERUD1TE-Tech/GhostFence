@@ -40,7 +40,7 @@ internal static class Sensing
     {
         if (o.ExecutablePath is null) return o;
         var f = fi.Inspect(o.ExecutablePath);
-        if (f is null) { rep.Uninspected++; return o with { SignatureStatus = SigStatus.Unresolved.ToString() }; }
+        if (f is null || f.Uncertain) { rep.Uninspected++; return o with { SignatureStatus = SigStatus.Unresolved.ToString() }; }
         return o with { Hash = f.Hash, Signer = f.Signer, SignatureStatus = f.Status.ToString() };
     }
 
@@ -196,7 +196,9 @@ public sealed partial class ServiceSensor(FileInspector fi) : ISensor
                 if (k?.GetValue("Type") is not int type || k.GetValue("ImagePath") is not string image) continue;
                 string? dll = null;
                 using (var p = k.OpenSubKey("Parameters")) dll = p?.GetValue("ServiceDll") as string;
-                var start = k.GetValue("Start") as int?;
+                var startRaw = k.GetValue("Start");
+                var start = startRaw as int?;
+                var startUnreadable = startRaw is not null && start is null;   // present but not a number: not the same as absent
                 var objectName = k.GetValue("ObjectName") as string;
                 if (IsCopyOfItsTemplate(name, type, image, dll, t =>
                     {
@@ -207,12 +209,12 @@ public sealed partial class ServiceSensor(FileInspector fi) : ISensor
                 // Deriving the path (probing the disk) and the evidence JSON for ~800 services dominated a rescan.
                 // Identical raw values give an identical result, so reuse it for a few minutes; the file itself is
                 // still re-checked every scan by Enrich, so a swapped binary is not hidden by this cache.
-                var sig = $"{name}|{image}|{type}|{start}|{objectName}|{dll}";
+                var sig = $"{name}|{image}|{type}|{start}|{startUnreadable}|{objectName}|{dll}";
                 seen.Add(name);
                 if (_derived.TryGetValue(name, out var d) && d.Sig == sig && now - d.At < DeriveTtl) o = d.Obs with { TimestampUtc = now };
                 else
                 {
-                    o = FromValues(name, image, type, start, objectName, dll, now);
+                    o = FromValues(name, image, type, start, objectName, dll, now, startUnreadable);
                     _derived[name] = (sig, now, o);
                 }
             }
@@ -241,7 +243,7 @@ public sealed partial class ServiceSensor(FileInspector fi) : ISensor
 
     /// <summary>Pure: svchost-hosted services are identified by their ServiceDll, not by svchost.exe.</summary>
     public static Observation FromValues(string name, string imagePath, int type, int? start,
-        string? objectName, string? serviceDll, DateTime now)
+        string? objectName, string? serviceDll, DateTime now, bool startUnreadable = false)
     {
         var exe = PathRules.ExtractExe(imagePath);
         var target = exe;
@@ -251,6 +253,8 @@ public sealed partial class ServiceSensor(FileInspector fi) : ISensor
         return new Observation("service", Category.Service, "seen", "svc:" + name.ToLowerInvariant(), now)
         {
             ExecutablePath = target, CommandLine = imagePath, User = objectName,
+            Facts = [startUnreadable ? FpField.Unreadable("svc.start") : FpField.Of("svc.start", start), FpField.Of("svc.type", type),
+                     FpField.Of("svc.account", objectName), FpField.Of("svc.dll", serviceDll)],
             RawPayload = JsonSerializer.Serialize(new { name, type, start, objectName, imagePath, serviceDll }),
         };
     }
@@ -282,6 +286,32 @@ public sealed class TaskSensor(FileInspector fi, string? tasksDir = null) : ISen
 
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
+    private static string? Text(XElement? e) => e is null ? null : e.Value.Trim();
+
+    /// <summary>One trigger as text: element name, attributes and nested values, whitespace-normalised (so a re-saved identical task keeps its fingerprint).</summary>
+    private static string Canon(XElement e) =>
+        e.Name.LocalName + "[" + string.Join(",", e.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.LocalName, StringComparer.Ordinal).Select(a => $"{a.Name.LocalName}={a.Value.Trim()}")) + "]"
+        + (e.HasElements ? "{" + string.Join(";", e.Elements().Select(Canon)) + "}" : "=" + e.Value.Trim());
+
+    private static FpField[] TaskFacts(XDocument doc, List<string> execs)
+    {
+        var principal = doc.Descendants(Ns + "Principal").FirstOrDefault();
+        var settings = doc.Root?.Element(Ns + "Settings");
+        var triggers = doc.Root?.Element(Ns + "Triggers");
+        var actions = doc.Root?.Element(Ns + "Actions");
+        return
+        [
+            FpField.Set("task.actions", actions is null ? null : execs),
+            FpField.Set("task.triggers", triggers?.Elements().Select(Canon)),
+            FpField.Of("task.userid", Text(principal?.Element(Ns + "UserId"))),
+            FpField.Of("task.groupid", Text(principal?.Element(Ns + "GroupId"))),
+            FpField.Of("task.logontype", Text(principal?.Element(Ns + "LogonType"))),
+            FpField.Of("task.runlevel", Text(principal?.Element(Ns + "RunLevel"))),
+            FpField.Of("task.enabled", Text(settings?.Element(Ns + "Enabled"))),
+            FpField.Of("task.hidden", Text(settings?.Element(Ns + "Hidden"))),
+        ];
+    }
+
     /// <summary>Pure: first Exec action is the target; all actions are kept in the command line.</summary>
     public static Observation Parse(string xml, string relPath, DateTime now)
     {
@@ -296,6 +326,7 @@ public sealed class TaskSensor(FileInspector fi, string? tasksDir = null) : ISen
             ExecutablePath = execs.Count > 0 ? PathRules.ExtractExe(execs[0]) : null,
             CommandLine = execs.Count > 0 ? string.Join(" ; ", execs) : null,
             User = user,
+            Facts = TaskFacts(doc, execs),
             RawPayload = JsonSerializer.Serialize(new { relPath, triggers, runLevel = (string?)principal?.Element(Ns + "RunLevel"), actions = execs }),
         };
     }
@@ -533,7 +564,7 @@ public sealed class AutorunSensor(FileInspector fi, UserProfiles? people = null)
         }
         else if (file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
         {
-            // Limit: WScript.Shell COM (dynamic) for .lnk targets; a handful of files, so cost is fine.
+            // ponytail: WScript.Shell COM (dynamic) for .lnk targets; a handful of files, so cost is fine.
             try
             {
                 dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;

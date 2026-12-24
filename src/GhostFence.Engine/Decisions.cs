@@ -48,12 +48,12 @@ internal sealed record PlanItem(string Ref, string Key, string Fingerprint, stri
 
 public static class DecisionOps
 {
-    public const string Trust = "trust", Untrust = "untrust", Ack = "ack", Unack = "unack";
+    public const string Trust = "trust", Untrust = "untrust", Ack = "ack", Unack = "unack", Settings = "settings";
     public const int MaxTargets = 20, ShownItems = 5;
-    internal static readonly string[] All = [Trust, Untrust, Ack, Unack];
+    internal static readonly string[] All = [Trust, Untrust, Ack, Unack, Settings];
 }
 
-/// <summary>Plan building and applying. Pure over a <see cref="Store"/>: no pipe, no clock, no randomness.</summary>
+/// <summary>Plan building and applying (docs/DESIGN.md 9m). Pure over a <see cref="Store"/>: no pipe, no clock, no randomness.</summary>
 internal static class DecisionPlans
 {
     private static readonly Regex IncidentId = new("^I-[0-9A-F]{10}$", RegexOptions.CultureInvariant);
@@ -69,8 +69,29 @@ internal static class DecisionPlans
         {
             DecisionOps.Trust => BuildTrust(s, targets),
             DecisionOps.Untrust => BuildUntrust(s, targets),
+            DecisionOps.Settings => BuildSettings(s, targets),
             _ => BuildIncidentOp(s, op, targets),
         };
+    }
+
+    /// <summary>Targets are "set:key=value" and "expected:key=value". The hash covers key, new value and the value it replaces, so a confirm after anything moved is a drift.</summary>
+    private static Plan BuildSettings(Store s, IReadOnlyList<string> targets)
+    {
+        var (set, expected) = (new Dictionary<string, string>(), new Dictionary<string, string>());
+        foreach (var t in targets)
+        {
+            var (kind, rest) = t.StartsWith("set:", StringComparison.Ordinal) ? (set, t[4..]) : t.StartsWith("expected:", StringComparison.Ordinal) ? (expected, t[9..]) : throw new DecisionError("bad_request", "", "Invalid target.");
+            var eq = rest.IndexOf('=');
+            if (eq <= 0 || !kind.TryAdd(rest[..eq], rest[(eq + 1)..])) throw new DecisionError("bad_request", "", "Invalid target.");
+        }
+        var now = DateTime.UtcNow;
+        var cur = Settings.Read(s, now);
+        var changes = Settings.Plan(cur, new SettingsRequest(set, expected), now);
+        if (changes.Count == 0) throw new DecisionError("refused", "nothing_to_do", "Nothing would change.");
+        var items = changes.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new PlanItem(c.Key, c.Key, c.Value, cur.Values[c.Key])).ToList();
+        var subjects = items.Select(i => new Subject(Display.Detail(i.Key, 80), $"{(i.State == "" ? "not set" : i.State)} -> {(i.Fingerprint == "" ? "not set" : i.Fingerprint)}", "", "", "", "", null)).ToList();
+        return Finish(DecisionOps.Settings, items, subjects, items.Count, items.Count == 1 ? "Change this setting?" : $"Change these {items.Count} settings?",
+            "GhostFence will interrupt you less or watch less, as shown. Critical alerts still interrupt, and everything stays recorded.", "You can put it back from the history.", []);
     }
 
     private static Plan BuildTrust(Store s, IReadOnlyList<string> targets)
@@ -80,7 +101,7 @@ internal static class DecisionPlans
             throw targets.Count == 1 && Incidents.Get(s, targets[0]) is not null
                 ? new DecisionError("refused", "nothing_to_do", "This alert has nothing to trust (events such as a cleared log can only be hidden until they get worse).")
                 : new DecisionError("not_found", "", "Nothing open matches that.");
-        var cands = all.Where(c => !Trust.IsTrusted(s, c.Key, c.Fingerprint)).ToList();
+        var cands = all.Where(c => !Trust.IsTrusted(s, c.Key, c.Fingerprint, null, c.FpVersion)).ToList();
         if (cands.Count == 0) throw new DecisionError("refused", "nothing_to_do", "Already trusted.");
         if (cands.Count > DecisionOps.MaxTargets) throw new DecisionError("refused", "limit", $"At most {DecisionOps.MaxTargets} items per decision.");
         var items = cands.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new PlanItem(c.Key, c.Key, c.Fingerprint, "open")).ToList();
@@ -155,6 +176,10 @@ internal static class DecisionPlans
             case DecisionOps.Untrust:
                 var revoked = plan.Items.Where(i => Trust.Revoke(s, long.Parse(i.Ref), now, tx) is { RevokedAt: not null }).ToList();
                 return (revoked.Count, [.. revoked.Select(i => i.Key)]);
+            case DecisionOps.Settings:
+                var cur = Settings.Read(s, now, tx);
+                var done = Settings.Apply(s, tx, cur, plan.Items.ToDictionary(i => i.Key, i => i.Fingerprint), now);
+                return (done.Count, [.. plan.Items.SelectMany(i => new[] { $"set:{i.Key}={i.State}", $"expected:{i.Key}={i.Fingerprint}" })]);
             case DecisionOps.Ack when Incidents.Acknowledge(s, plan.Items[0].Ref, now, tx): return (1, [plan.Items[0].Ref]);
             case DecisionOps.Unack when Incidents.Reopen(s, plan.Items[0].Ref, now, tx): return (1, [plan.Items[0].Ref]);
             default: throw new DecisionError("refused", "drift", "Changed while you were looking.");
@@ -325,7 +350,7 @@ public sealed class DecisionBroker(Func<long> clockMs, string mode = "service", 
             var (changed, undo) = DecisionPlans.Apply(s, tx, plan, utc);
             var seq = Ledger.Append(s, Line(e, "done", nowMs, $" items={changed}"), utc, tx);
             tx.Commit();
-            return new ConfirmReply("done", seq, changed, e.Op, e.Op switch { DecisionOps.Trust => DecisionOps.Untrust, DecisionOps.Ack => DecisionOps.Unack, DecisionOps.Untrust => DecisionOps.Trust, _ => DecisionOps.Ack }, undo);
+            return new ConfirmReply("done", seq, changed, e.Op, e.Op switch { DecisionOps.Trust => DecisionOps.Untrust, DecisionOps.Ack => DecisionOps.Unack, DecisionOps.Untrust => DecisionOps.Trust, DecisionOps.Settings => DecisionOps.Settings, _ => DecisionOps.Ack }, undo);
         }
         throw new DecisionError("refused", "busy", "GhostFence is busy. Try again.");
     }

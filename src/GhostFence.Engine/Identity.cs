@@ -5,7 +5,7 @@ namespace GhostFence.Engine;
 
 /// <summary>
 /// Who signed in or changed an account, and from where. Pure parsing of Windows sign-in and account events into observations whose labels
-/// say exactly what happened. Nothing here alerts by itself: the label's weight in scoring.json decides
+/// say exactly what happened (docs/GAP_METHODS.md, gaps 1, 2 and 11). Nothing here alerts by itself: the label's weight in scoring.json decides
 /// whether it is an alert or only a line in the Seen list.
 /// </summary>
 internal static partial class Identity
@@ -29,13 +29,22 @@ internal static partial class Identity
             ? "lan" : "internet";
     }
 
+    /// <summary>One spelling per address: "::ffff:10.0.0.5" becomes "10.0.0.5", so the same source is never counted as two. Names and "-" pass through.</summary>
+    internal static string? NormalizeIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return ip;
+        var scope = ip.IndexOf('%');
+        var core = scope < 0 ? ip : ip[..scope];
+        return IPAddress.TryParse(core, out var a) && a.IsIPv4MappedToIPv6 ? a.MapToIPv4().ToString() : ip;
+    }
+
     private const string AdministratorsSid = "S-1-5-32-544";
 
     /// <summary>The observation for one event, or null when it is routine and not worth keeping (this PC's own sign-ins, small clock corrections, machine accounts).</summary>
     public static Observation? From(EventDef def, string channel, string rec, DateTime stamp, IReadOnlyDictionary<string, string> data, string xml)
     {
         string? Get(string n) => data.GetValueOrDefault(n) is { Length: > 0 } v && v != "-" ? v : null;
-        var (user, who, ip, type) = (Get("TargetUserName"), Get("SubjectUserName"), Get("IpAddress"), Get("LogonType"));
+        var (user, who, ip, type) = (Get("TargetUserName"), Get("SubjectUserName"), NormalizeIp(Get("IpAddress")), Get("LogonType"));
         string action, detail;
         switch (def.Action)
         {
@@ -89,10 +98,12 @@ internal static partial class Identity
     internal static void Correlate(Store s, Observation o)
     {
         if (FromAddress().Match(o.CommandLine ?? "") is not { Success: true } m || Origin(m.Groups[1].Value) == "local") return;
-        var src = m.Groups[1].Value;
+        var src = NormalizeIp(m.Groups[1].Value)!;
         var pattern = $"% from {src} (%";
-        long Count(TimeSpan window) => (long)s.Scalar("SELECT COUNT(*) FROM observations WHERE category='Event' AND action='failed_logon' AND command_line LIKE $p AND ts>=$t", null,
-            ("$p", pattern), ("$t", Store.Iso(o.TimestampUtc - window)))!;
+        var mapped = $"% from ::ffff:{src} (%";   // rows stored before addresses were normalised
+        // Finite window: [at - window, at]. Failures after this event, or older than the window, never count.
+        long Count(TimeSpan window) => (long)s.Scalar("SELECT COUNT(*) FROM observations WHERE category='Event' AND action='failed_logon' AND (command_line LIKE $p OR command_line LIKE $q) AND ts>=$t AND ts<=$u", null,
+            ("$p", pattern), ("$q", mapped), ("$t", Store.Iso(o.TimestampUtc - window)), ("$u", Store.Iso(o.TimestampUtc)))!;
         if (o.Action == "failed_logon")
         {
             var n = Count(TimeSpan.FromMinutes(10));

@@ -7,7 +7,12 @@ namespace GhostFence.Engine;
 public enum Area { None = 0, Process = 1, Service = 2, Task = 4, Autorun = 8, All = 15 }
 
 /// <summary>An event-log record turned into evidence, an optional re-scan hint, and an optional direct finding.</summary>
-public sealed record EventItem(Observation Obs, Area Hint, Finding? Finding);
+/// <param name="RecordId">The log's own record number (0 = unknown). With the channel (<c>Obs.Source</c>) and <paramref name="Generation"/> it names one record for ever.</param>
+/// <param name="Generation">Bumped when a log is cleared, so a reused record id is a new event. 0 keeps the original key format.</param>
+public sealed record EventItem(Observation Obs, Area Hint, Finding? Finding, long RecordId = 0, long Generation = 0);
+
+/// <summary>Events the bus had to drop on one channel: the record-id range and time span lost, and how many.</summary>
+public sealed record BusGap(string Channel, long FromRecord, long ToRecord, DateTime FromTime, DateTime ToTime, int Lost);
 
 /// <summary>
 /// The only thing watcher threads touch. They enqueue; ONE loop thread drains and owns SQLite
@@ -26,7 +31,12 @@ public sealed class HintBus : IWriter
     private readonly object _l = new();
     private Area _pending;
     private List<EventItem> _events = [];
-    private readonly List<(string Name, string Status, string Detail)> _health = [];
+    private List<EventItem> _critical = [];
+    public const int MaxCritical = 256;
+    private const int MaxHealth = 256;
+    private readonly Dictionary<string, (string Status, string Detail)> _health = [];   // latest report per name, so a chatty source cannot grow it
+    private readonly Dictionary<string, BusGap> _drops = [];                            // per channel; bounded by the number of channels
+    private readonly Dictionary<string, (long Rec, DateTime T)> _skips = [];            // highest record seen but not kept, per channel
     private readonly Channel<bool> _signal =
         Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
@@ -120,21 +130,49 @@ public sealed class HintBus : IWriter
     {
         lock (_l)
         {
-            if (_events.Count >= MaxEvents) { _events.RemoveAt(0); DroppedEvents++; }
-            _events.Add(e);
+            // Critical events (they carry a finding, e.g. a log cleared) have their own small queue, so routine floods never evict them.
+            var q = e.Finding is not null ? _critical : _events;
+            if (q.Count >= (e.Finding is not null ? MaxCritical : MaxEvents)) { NoteDrop(q[0]); q.RemoveAt(0); DroppedEvents++; }
+            q.Add(e);
             _pending |= e.Hint; Count(e.Hint);
         }
+        _signal.Writer.TryWrite(true);
+    }
+
+    /// <summary>An event that could not be read (oversized or malformed XML): counted as lost on its channel and reported as health, so it is a recorded gap rather than silence.</summary>
+    public void Reject(string channel, long recordId, DateTime time, string why)
+    {
+        lock (_l) { NoteDrop(channel, time, recordId); DroppedEvents++; if (_health.ContainsKey("events:" + channel) || _health.Count < MaxHealth) _health["events:" + channel] = ("error", why); }
+        _signal.Writer.TryWrite(true);
+    }
+
+    private void NoteDrop(EventItem d) => NoteDrop(d.Obs.Source, d.Obs.TimestampUtc, d.RecordId);
+
+    private void NoteDrop(string ch, DateTime t, long r)
+    {
+        _drops[ch] = _drops.TryGetValue(ch, out var g)
+            ? g with { FromRecord = r > 0 && (g.FromRecord == 0 || r < g.FromRecord) ? r : g.FromRecord, ToRecord = Math.Max(g.ToRecord, r),
+                FromTime = t < g.FromTime ? t : g.FromTime, ToTime = t > g.ToTime ? t : g.ToTime, Lost = g.Lost + 1 }
+            : new BusGap(ch, r, r, t, t, 1);
+    }
+
+    /// <summary>A record that was read but is not evidence (filtered out). Only the highest per channel is kept; it lets the bookmark pass records that were never going to be stored.</summary>
+    public void Skip(string channel, long recordId, DateTime time)
+    {
+        if (recordId <= 0) return;
+        lock (_l) if (!_skips.TryGetValue(channel, out var s) || recordId > s.Rec) _skips[channel] = (recordId, time);
         _signal.Writer.TryWrite(true);
     }
 
     /// <summary>Watcher failures are health data, never user-facing alerts.</summary>
     public void Report(string name, string status, string detail)
     {
-        lock (_l) _health.Add((name, status, detail));
+        lock (_l) if (_health.ContainsKey(name) || _health.Count < MaxHealth) _health[name] = (status, detail);
         _signal.Writer.TryWrite(true);
     }
 
-    public sealed record Batch(Area Areas, List<EventItem> Events, List<(string Name, string Status, string Detail)> Health);
+    public sealed record Batch(Area Areas, List<EventItem> Events, List<(string Name, string Status, string Detail)> Health,
+        List<BusGap>? Gaps = null, Dictionary<string, (long Rec, DateTime T)>? Skips = null);
 
     private long _lastBeat = System.Diagnostics.Stopwatch.GetTimestamp();   // when every area was last delivered together
 
@@ -194,8 +232,8 @@ public sealed class HintBus : IWriter
                 { take &= ~bit; keep |= bit; }
                 if ((take & bit) != 0) _last[i] = System.Diagnostics.Stopwatch.GetTimestamp();
             }
-            var b = new Batch(take, _events, [.. _health]);
-            _pending = keep; _events = []; _health.Clear();
+            var b = new Batch(take, [.. _events, .. _critical], [.. _health.Select(h => (h.Key, h.Value.Status, h.Value.Detail))], [.. _drops.Values], _skips.Count == 0 ? null : new(_skips));
+            _pending = keep; _events = []; _critical = []; _health.Clear(); _drops.Clear(); _skips.Clear();
             return b;
         }
     }

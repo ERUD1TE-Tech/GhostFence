@@ -49,7 +49,7 @@ public class LedgerTests
     [Fact]
     public void Truncating_the_tail_is_NOT_detected_known_limit()
     {
-        // Documented limit: needs an external checkpoint to catch.
+        // Documented limit (docs/DESIGN.md §7): needs an external checkpoint to catch.
         using var t = Filled();
         t.Store.Exec("DELETE FROM audit_ledger WHERE seq>3");
         Assert.Null(Ledger.Verify(t.Store));

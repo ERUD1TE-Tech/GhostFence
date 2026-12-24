@@ -170,6 +170,37 @@
           { "key": "ev", "kind": "event", "category": "Event", "label": "service_installed", "exe_path": "C:\\a.exe", "t": 0 },
           { "key": "s", "kind": "finding", "category": "Service", "label": "NewUnsigned", "reasons": ["persistence"], "exe_path": "C:\\b.exe", "t": 30 } ] }
       ]
+    },
+    {
+      "id": "admin_added_then_risky_persistence",
+      "version": 1,
+      "title": "An account was made an administrator, then something unvouched-for set itself to run automatically",
+      "steps": [
+        { "kind": "event", "category": ["Event"], "label": ["admin_group_member_added"] },
+        { "kind": "finding", "category": ["Service", "ScheduledTask", "Autorun", "Startup"], "reasons_any": ["unsigned", "invalid_signature", "network_path", "hijack_point", "user_writable_path"] }
+      ],
+      "sequence": true,
+      "within_seconds": 1800,
+      "adds": { "id": "chain_admin_then_persistence", "weight": 0.30, "text": "an account was made an administrator shortly before this item set itself to run automatically" },
+      "explanation": "An account was added to the Administrators group and, within thirty minutes, a service, task or sign-in item that cannot be fully vouched for was set to start automatically. Full control followed by a new foothold is how someone keeps access; if you did both, this is expected.",
+      "actions": ["review_accounts", "inspect_autorun", "inspect_service", "export_incident"],
+      "fixtures": [
+        { "name": "administrator added then an unsigned autorun", "expect": true, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "admin_group_member_added", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 600 } ] },
+        { "name": "an ordinary group change is not an administrator change", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "group_member_added", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 600 } ] },
+        { "name": "a signed service in a normal place (an installer) is not enough", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "admin_group_member_added", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Service", "label": "NewSigned", "reasons": ["new_entity", "persistence"], "exe_path": "C:\\Program Files\\App\\svc.exe", "t": 600 } ] },
+        { "name": "persistence before the change is a different story", "expect": false, "items": [
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 0 },
+          { "key": "ev", "kind": "event", "category": "Event", "label": "admin_group_member_added", "t": 600 } ] },
+        { "name": "too far apart", "expect": false, "items": [
+          { "key": "ev", "kind": "event", "category": "Event", "label": "admin_group_member_added", "t": 0 },
+          { "key": "p", "kind": "finding", "category": "Autorun", "label": "NewUnsigned", "reasons": ["persistence", "unsigned"], "exe_path": "C:\\Users\\bob\\x.exe", "t": 5000 } ] }
+      ]
     }
   ]
 }

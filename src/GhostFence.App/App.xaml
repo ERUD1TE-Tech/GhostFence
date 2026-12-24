@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <!-- Colours are filled in at start (App.xaml.cs). Everything here only names them. -->
+        <!-- Colours are filled in at start (App.xaml.cs, from docs/ux/tokens.md). Everything here only names them. -->
         <FontFamily x:Key="Sans">Segoe UI Variable Text, Segoe UI</FontFamily>
         <FontFamily x:Key="Display">Bahnschrift, Segoe UI Variable Display, Segoe UI</FontFamily>
         <FontFamily x:Key="Glyphs">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
@@ -30,6 +30,13 @@
             <Setter Property="Foreground" Value="{DynamicResource Text2}" />
         </Style>
         <!-- Glass: a faint white wash and a hairline edge over the window's picture. -->
+        <!-- Keyboard focus ring (shown for the keyboard only): the accent, as an outline, like the buttons' own focus border. -->
+        <Style x:Key="FocusRing" TargetType="Control">
+            <Setter Property="Template"><Setter.Value><ControlTemplate><Rectangle Margin="-2" Stroke="{DynamicResource Accent}" StrokeThickness="2" RadiusX="9" RadiusY="9" IsHitTestVisible="False" /></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="FocusRingInset" TargetType="Control">
+            <Setter Property="Template"><Setter.Value><ControlTemplate><Rectangle Margin="3" Stroke="{DynamicResource Accent}" StrokeThickness="2" RadiusX="4" RadiusY="4" IsHitTestVisible="False" /></ControlTemplate></Setter.Value></Setter>
+        </Style>
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Surface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
@@ -81,7 +88,7 @@
             <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Foreground" Value="{DynamicResource Text2}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -107,7 +114,7 @@
             <Setter Property="Foreground" Value="{DynamicResource Text2}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="GroupName" Value="pages" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -126,6 +133,62 @@
                                 <Setter TargetName="row" Property="BorderBrush" Value="{DynamicResource Accent}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                             </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A switch (Settings). It carries no text of its own: the row names it, and the position of the knob says on or off, not only its colour. -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="ring" BorderThickness="2" BorderBrush="Transparent" CornerRadius="14" Padding="1">
+                            <Border x:Name="track" Width="40" Height="22" CornerRadius="11" BorderThickness="1.5" BorderBrush="{DynamicResource Text2}" Background="Transparent">
+                                <Ellipse x:Name="knob" Width="12" Height="12" Margin="4,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{DynamicResource Text2}" />
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentSoft}" />
+                                <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="knob" Property="Fill" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A one-line field for a short value such as a time (opt-in: the read-only boxes in the detail windows keep their plain look). -->
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Foreground" Value="{DynamicResource Text}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Text}" />
+            <Setter Property="Background" Value="{DynamicResource Raised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="b" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4" /></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

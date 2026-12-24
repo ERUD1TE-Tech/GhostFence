@@ -10,7 +10,7 @@ public sealed class ScoringTests
     [Fact]
     public void Shipped_rules_load_and_prove_themselves_with_fixtures()
     {
-        Assert.Equal(7, M.Rules.Length);
+        Assert.Equal(8, M.Rules.Length);
         Assert.All(M.Rules, r => { Assert.Contains(r.Fixtures, f => f.Expect); Assert.Contains(r.Fixtures, f => !f.Expect); });
     }
 

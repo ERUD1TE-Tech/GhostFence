@@ -14,45 +14,67 @@ public static class ProcessAudit
     private const string Key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit";
     private const string Value = "ProcessCreationIncludeCmdLine_Enabled";
     private const string EnabledLine = "audit enable changed=";
+    private const string IntentLine = "audit enable intent=";
 
     public readonly record struct State(bool Audit, bool CommandLine);
 
     public static State Read() => new(AuditOn(), CommandLineOn());
 
-    /// <summary>Turns on what is off. Returns the settings it changed (empty = it was already on).</summary>
-    public static List<string> Enable(Store s, DateTime nowUtc)
+    /// <summary>The Windows settings ProcessAudit touches; a fake in tests.</summary>
+    public interface IAuditHost
     {
+        State Read();
+        void SetAudit(bool on);
+        void SetCommandLine(bool on);
+    }
+
+    private sealed class SystemAuditHost : IAuditHost
+    {
+        public State Read() => ProcessAudit.Read();
+        public void SetAudit(bool on) => Auditpol($"/set /subcategory:\"{SubcategoryGuid}\" /success:{(on ? "enable" : "disable")}");
+        public void SetCommandLine(bool on)
+        {
+            if (on) { using var k = Registry.LocalMachine.CreateSubKey(Key); k.SetValue(Value, 1, RegistryValueKind.DWord); }
+            else { using var k = Registry.LocalMachine.OpenSubKey(Key, writable: true); k?.DeleteValue(Value, throwOnMissingValue: false); }
+        }
+    }
+
+    /// <summary>Turns on what is off. Intent is ledgered before the change, the applied line after. Returns the settings it changed (empty = it was already on).</summary>
+    public static List<string> Enable(Store s, DateTime nowUtc, IAuditHost? host = null)
+    {
+        host ??= new SystemAuditHost();
         Ledger.Append(s, "audit change begins", nowUtc);   // written first: Windows logs "audit policy changed" before we finish, and Ingest must recognise it as ours
-        var now = Read();
+        var now = host.Read();
         var changed = new List<string>();
-        if (!now.Audit) { Auditpol($"/set /subcategory:\"{SubcategoryGuid}\" /success:enable"); changed.Add("audit"); }
-        if (!now.CommandLine) { using var k = Registry.LocalMachine.CreateSubKey(Key); k.SetValue(Value, 1, RegistryValueKind.DWord); changed.Add("cmdline"); }
+        if (!now.Audit) changed.Add("audit");
+        if (!now.CommandLine) changed.Add("cmdline");
+        if (changed.Count > 0) Ledger.Append(s, IntentLine + string.Join(',', changed), nowUtc);
+        if (changed.Contains("audit")) host.SetAudit(true);
+        if (changed.Contains("cmdline")) host.SetCommandLine(true);
         Ledger.Append(s, EnabledLine + string.Join(',', changed), nowUtc);
         return changed;
     }
 
-    /// <summary>Puts back only what the most recent enable changed. Returns what it reverted.</summary>
-    public static List<string> Disable(Store s, DateTime nowUtc)
+    /// <summary>Puts back only what GhostFence set and nobody has changed since. Returns what it reverted; the rest goes to <paramref name="skipped"/>.</summary>
+    public static List<string> Disable(Store s, DateTime nowUtc, IAuditHost? host = null, List<string>? skipped = null)
     {
+        host ??= new SystemAuditHost();
+        skipped ??= [];
         Ledger.Append(s, "audit change begins", nowUtc);
-        var reverted = ChangedByUs(s);
-        if (reverted.Contains("audit")) Auditpol($"/set /subcategory:\"{SubcategoryGuid}\" /success:disable");
-        if (reverted.Contains("cmdline")) { using var k = Registry.LocalMachine.OpenSubKey(Key, writable: true); k?.DeleteValue(Value, throwOnMissingValue: false); }
-        Ledger.Append(s, "audit disable reverted=" + string.Join(',', reverted), nowUtc);
+        var reverted = new List<string>();
+        var now = host.Read();
+        foreach (var c in ChangedByUs(s))
+        {
+            if (c == "audit" && now.Audit) { host.SetAudit(false); reverted.Add(c); }
+            else if (c == "cmdline" && now.CommandLine) { host.SetCommandLine(false); reverted.Add(c); }
+            else skipped.Add(c);   // no longer what we set (an administrator changed it), or never applied
+        }
+        Ledger.Append(s, "audit disable reverted=" + string.Join(',', reverted) + (skipped.Count > 0 ? " skipped=" + string.Join(',', skipped) : ""), nowUtc);
         return reverted;
     }
 
-    /// <summary>What the newest enable line says GhostFence turned on, unless a later disable already undid it.</summary>
-    internal static List<string> ChangedByUs(Store s)
-    {
-        foreach (var row in Ledger.Tail(s, null, 200))   // newest first
-        {
-            if (row.Payload.StartsWith("audit disable", StringComparison.Ordinal)) return [];
-            if (row.Payload.StartsWith(EnabledLine, StringComparison.Ordinal))
-                return [.. row.Payload[EnabledLine.Length..].Split(',', StringSplitOptions.RemoveEmptyEntries)];
-        }
-        return [];
-    }
+    /// <summary>What GhostFence's enable lines (intent or applied, all of them) say it turned on, unless a later disable already dealt with it.</summary>
+    internal static List<string> ChangedByUs(Store s) => WinLog.OwnedItems(s, "audit");
 
     /// <summary>
     /// True for an "audit policy changed" event about Process Creation that falls within two minutes of one of our own audit ledger lines.

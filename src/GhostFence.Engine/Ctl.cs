@@ -10,7 +10,7 @@ using Microsoft.Win32.SafeHandles;
 namespace GhostFence.Engine;
 
 /// <summary>
-/// The control pipe's requests: `ctl.preview`, `ctl.confirm`, `ctl.cancel`, same envelope as the read pipe. This is the only
+/// The control pipe's requests (docs/DESIGN.md 9m): `ctl.preview`, `ctl.confirm`, `ctl.cancel`, same envelope as the read pipe. This is the only
 /// place a request becomes a <see cref="DecisionBroker"/> call; it takes the caller's identity as an argument, so tests need no pipe.
 /// </summary>
 public sealed class CtlApi(DecisionBroker broker, IWriter writer)
@@ -41,6 +41,8 @@ public sealed class CtlApi(DecisionBroker broker, IWriter writer)
                 "ctl.preview" => Wire(broker.Preview(who, IpcApi.Text(p, "op") ?? "", Targets(p), reader, writer)),
                 "ctl.confirm" => Wire(broker.Confirm(who, IpcApi.Text(p, "nonce") ?? "", IpcApi.Text(p, "state_hash") ?? "", writer)),
                 "ctl.cancel" => Cancel(who, IpcApi.Text(p, "nonce") ?? ""),
+                "settings.preview" => Wire(broker.Preview(who, DecisionOps.Settings, SettingsTargets(p), reader, writer)),
+                "settings.set" => SettingsSet(who, p, reader),
                 var other => throw new IpcError("unknown_method", $"Unknown method '{other}'."),
             };
             return JsonSerializer.Serialize(new { v = IpcApi.Version, id, ok = true, result }, Json.Opts);
@@ -55,6 +57,47 @@ public sealed class CtlApi(DecisionBroker broker, IWriter writer)
     {
         broker.Cancel(who, nonce, writer);
         return new { outcome = "cancelled" };
+    }
+
+    /// <summary>
+    /// A change that only raises or keeps protection is applied at once (still administrator-only, still ledgered). One that lowers it (a lower alert level, a
+    /// feature off, a snooze) is refused with "confirm_required" unless it carries the nonce and state_hash of a `settings.preview` of the same patch.
+    /// Returns the new effective settings.
+    /// </summary>
+    private object SettingsSet(IClientIdentity who, JsonElement p, Store reader)
+    {
+        if (IpcApi.Text(p, "nonce") is { } nonce) broker.Confirm(who, nonce, IpcApi.Text(p, "state_hash") ?? "", writer);
+        else
+        {
+            var targets = SettingsTargets(p);
+            var now = DateTime.UtcNow;
+            var cur = Settings.Read(reader, now);
+            var changes = Settings.Plan(cur, Patch(targets), now);
+            if (Settings.Lowers(cur, changes)) throw new DecisionError("refused", "confirm_required", "Lowering protection needs a confirmation.");
+            if (!who.Elevated) throw new DecisionError("refused", "not_elevated", "This needs administrator approval.");
+            var pre = broker.Preview(who, DecisionOps.Settings, targets, reader, writer);
+            broker.Confirm(who, pre.Nonce, pre.StateHash, writer);
+        }
+        return Settings.Get(reader, DateTime.UtcNow);
+    }
+
+    private static SettingsRequest Patch(List<string> targets)
+    {
+        Dictionary<string, string> Pick(string prefix) => targets.Where(t => t.StartsWith(prefix, StringComparison.Ordinal)).Select(t => t[prefix.Length..].Split('=', 2)).ToDictionary(x => x[0], x => x[1]);
+        return new SettingsRequest(Pick("set:"), Pick("expected:"));
+    }
+
+    /// <summary>The wire patch (alert_level, features, snooze_until, quiet_hours, digest, expected) as broker targets; null properties mean "no change".</summary>
+    private static List<string> SettingsTargets(JsonElement p)
+    {
+        var t = new List<string>();
+        void Add(string prefix, string key, JsonElement e) { if (e.ValueKind == JsonValueKind.String) t.Add($"{prefix}{key}={e.GetString()}"); else if (e.ValueKind != JsonValueKind.Null) throw new DecisionError("bad_request", "", "Values must be strings."); }
+        if (p.ValueKind != JsonValueKind.Object) throw new DecisionError("bad_request", "", "A settings change is required.");
+        foreach (var (wire, key) in new[] { ("alert_level", Settings.AlertLevel), ("snooze_until", Settings.Snooze), ("quiet_hours", Settings.QuietHours), ("digest", Settings.Digest) })
+            if (p.TryGetProperty(wire, out var e)) Add("set:", key, e);
+        foreach (var (wire, prefix) in new[] { ("features", "set:"), ("expected", "expected:") })
+            if (p.TryGetProperty(wire, out var o) && o.ValueKind == JsonValueKind.Object) foreach (var kv in o.EnumerateObject()) Add(prefix, kv.Name, kv.Value);
+        return t.Count > 0 ? t : throw new DecisionError("bad_request", "", "A settings change is required.");
     }
 
     private static List<string> Targets(JsonElement p) =>

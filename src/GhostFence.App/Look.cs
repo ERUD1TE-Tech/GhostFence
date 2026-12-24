@@ -30,6 +30,23 @@ internal static partial class Look
         SendMessage(h, WmSetIcon, IconSmall, BlankIcon);
     };
 
+    /// <summary>
+    /// Keyboard hand-over for a dialog (call it while the opening control still has the focus): focus lands inside the window when it opens,
+    /// and goes back to the control that opened it when it closes. Esc closing is each window's own handler.
+    /// </summary>
+    public static void KeepFocus(Window w)
+    {
+        var opener = System.Windows.Input.Keyboard.FocusedElement as FrameworkElement;
+        w.ContentRendered += (_, _) =>
+        {
+            if (!w.IsKeyboardFocusWithin) w.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+        };
+        w.Closed += (_, _) =>
+        {
+            if (opener is { IsLoaded: true, IsVisible: true, Focusable: true }) opener.Dispatcher.BeginInvoke(() => opener.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+        };
+    }
+
     private const int WmSetIcon = 0x80, IconSmall = 0;
     // A new bitmap is fully transparent. The handle lives as long as the process, like the windows that use it.
     private static readonly IntPtr BlankIcon = new Drawing.Bitmap(16, 16).GetHicon();
@@ -85,7 +102,7 @@ internal static partial class Look
 
     private static string FirstCode(string reasons) => reasons.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
 
-    /// <summary>What happened, in one line.</summary>
+    /// <summary>What happened, in one line (docs/ux/wording.md, "Windows events").</summary>
     public static string EventTitle(string reasons) => FirstCode(reasons) switch
     {
         "audit_policy_reduced" => "Windows was told to record less",
@@ -130,7 +147,9 @@ internal static partial class Look
     {
         "new_entity" => "It was not there when GhostFence took its first snapshot.",
         "unsigned" => "The file is not signed.",
-        "invalid_signature" => "The file's signature does not check out.",
+        "invalid_signature" => "The file's signature does not match the file or comes from an untrusted source.",
+        "signature_expired" => "The file is signed, but the signing certificate is outside its validity period. That is common and does not mean the file was changed.",
+        "signature_unchecked" => "Couldn't check the signature (GhostFence could not read the file). Nothing is known against it.",
         "user_writable_path" => "It sits in a folder any program can write to.",
         "network_path" => "It runs from a network location.",
         "audit_policy_reduced" => "Windows was told to record less.",

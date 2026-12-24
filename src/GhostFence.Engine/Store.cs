@@ -124,7 +124,44 @@ public sealed class Store : IDisposable
         "CREATE TABLE self_files (path_lower TEXT PRIMARY KEY, sha256 TEXT NOT NULL, added_at TEXT NOT NULL) WITHOUT ROWID;",
         // v10: what Windows is told to record, per audit subcategory (guid), as last read. An audit-policy event is read against this, not guessed from its codes.
         "CREATE TABLE audit_state (guid TEXT PRIMARY KEY, name TEXT NOT NULL, success INTEGER NOT NULL, failure INTEGER NOT NULL, seen_at TEXT NOT NULL) WITHOUT ROWID;",
+        // v11: loss-aware event ingestion. A bookmark is the last record id (in one log generation) whose evidence is committed, written in the
+        // same transaction as that evidence. A gap is a range GhostFence knows it did not see, with the reason. Seeded from event_cursor (record id 0
+        // = unknown, so the first catch-up falls back to time and invents no gap); event_cursor itself is left in place, no longer read.
+        """
+        CREATE TABLE event_bookmark (channel TEXT PRIMARY KEY, generation INTEGER NOT NULL, last_record_id INTEGER NOT NULL,
+          last_time TEXT NOT NULL, last_commit_at TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE event_gap (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, reason TEXT NOT NULL, from_record INTEGER, to_record INTEGER,
+          from_time TEXT, to_time TEXT, lost INTEGER, detected_at TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 1);
+        INSERT INTO event_bookmark SELECT channel,0,0,last_time,last_time FROM event_cursor;
+        CREATE TRIGGER rev_gap_i AFTER INSERT ON event_gap BEGIN UPDATE meta SET value=value+1 WHERE key='revision'; END;
+        """,
+        // v12: every stored fingerprint says which formula made it (1 = path|hash|command line, 2 = typed canonical form). Every existing row is
+        // version 1 and stays that way until the item is seen unchanged under version 1, then it is upgraded silently (see Baseline.Upgrade).
+        """
+        ALTER TABLE baseline_state ADD COLUMN fp_version INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE findings ADD COLUMN fp_version INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE trust_decisions ADD COLUMN fp_version INTEGER NOT NULL DEFAULT 1;
+        """,
+        // v13: trust library. expires_at (NULL = no expiry, so every existing row keeps its meaning); an expired row stops matching, so the finding
+        // reopens through normal evaluation. revoked_reason / updated_at keep a revoke explainable.
+        """
+        ALTER TABLE trust_decisions ADD COLUMN expires_at TEXT;
+        ALTER TABLE trust_decisions ADD COLUMN revoked_reason TEXT;
+        ALTER TABLE trust_decisions ADD COLUMN updated_at TEXT;
+        """,
+        // v14: settings (docs/rnd/SETTINGS_DESIGN.md). An absent row means the default (alert level Quiet). A database that already holds findings or ledger rows is an
+        // existing install and keeps today's Balanced behaviour until the owner changes it. The triggers move the UI revision, like every other visible change.
+        """
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT) WITHOUT ROWID;
+        INSERT INTO settings(key,value,updated_at) SELECT 'alert_level','balanced',strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE EXISTS (SELECT 1 FROM findings) OR EXISTS (SELECT 1 FROM audit_ledger);
+        CREATE TRIGGER rev_settings_i AFTER INSERT ON settings BEGIN UPDATE meta SET value=value+1 WHERE key='revision'; END;
+        CREATE TRIGGER rev_settings_u AFTER UPDATE ON settings BEGIN UPDATE meta SET value=value+1 WHERE key='revision'; END;
+        """,
     ];
+
+    /// <summary>While set (one ingest chunk), every command without its own transaction joins this one, so helpers that take none still commit together.</summary>
+    internal SqliteTransaction? Ambient { get; set; }
 
     public SqliteConnection Conn { get; }
 
@@ -158,6 +195,7 @@ public sealed class Store : IDisposable
 
     public long Insert(Observation o)
     {
+        if (Ambient is { } a) return Insert(o, a);
         using var tx = Conn.BeginTransaction();
         var id = Insert(o, tx);
         tx.Commit();
@@ -242,7 +280,7 @@ public sealed class Store : IDisposable
     {
         var c = Conn.CreateCommand();
         c.CommandText = sql;
-        c.Transaction = tx;
+        c.Transaction = tx ?? Ambient;
         foreach (var (n, v) in p) c.Parameters.AddWithValue(n, v ?? DBNull.Value);
         return c;
     }

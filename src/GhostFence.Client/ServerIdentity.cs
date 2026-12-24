@@ -8,14 +8,15 @@ using Microsoft.Win32.SafeHandles;
 namespace GhostFence.Client;
 
 /// <summary>
-/// Is the program on the other end of the pipe the installed Host? Checked after connecting and
+/// Is the program on the other end of the pipe the installed Host (docs/DESIGN.md "Read pipe and client trust", T44)? Checked after connecting and
 /// before sending anything, because a decision window must not describe a change to a look-alike. The server must be in the same directory as this
 /// program and that place must be changeable only by administrators (<see cref="PathTrust"/>). A program that is itself not in such a place (a
 /// development checkout) skips the check, and says so, rather than pretending: <see cref="Verdict.Skipped"/>.
 /// </summary>
 public static class ServerIdentity
 {
-    public enum Verdict { Verified, Skipped, Refused }
+    /// <summary><see cref="VerifiedByOwnerOnly"/>: the server's image could not be read, only the pipe's owner was seen. Fine for read-only display, never for decisions.</summary>
+    public enum Verdict { Verified, Skipped, Refused, VerifiedByOwnerOnly }
 
     public static Verdict Check(NamedPipeClientStream pipe) =>
         Judge(GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) ? ImageOf(pid) : null, Environment.ProcessPath ?? "", PathTrust.IsAdminOnly,
@@ -39,7 +40,7 @@ public static class ServerIdentity
     public static Verdict Judge(string? serverImage, string selfImage, Func<string, bool> adminOnly, bool privilegedOwner = false)
     {
         if (selfImage.Length == 0 || !adminOnly(selfImage)) return Verdict.Skipped;
-        if (serverImage is null) return privilegedOwner ? Verdict.Verified : Verdict.Refused;
+        if (serverImage is null) return privilegedOwner ? Verdict.VerifiedByOwnerOnly : Verdict.Refused;
         if (!Path.IsPathRooted(serverImage)) return Verdict.Refused;
         var here = Path.GetDirectoryName(Path.GetFullPath(selfImage));
         var there = Path.GetDirectoryName(Path.GetFullPath(serverImage));
@@ -61,12 +62,12 @@ public static class ServerIdentity
 }
 
 /// <summary>
-/// The decision calls on the control pipe. A <see cref="ContractException"/> with Code "refused" carries the Reason. A
+/// The decision calls (docs/DESIGN.md 9m) on the control pipe. A <see cref="ContractException"/> with Code "refused" carries the Reason. A
 /// <see cref="TimeoutException"/> from <see cref="ConfirmAsync"/> means the outcome is unknown: do not retry, read the state again.
 /// </summary>
 public sealed class CtlClient(GhostFenceClient wire)
 {
-    public CtlClient(string pipeName = "ghostfence-ctl") : this(new GhostFenceClient(pipeName)) { }
+    public CtlClient(string pipeName = "ghostfence-ctl") : this(new GhostFenceClient(pipeName, requireImage: true)) { }
 
     public Task<DecisionPreview> PreviewAsync(string op, IReadOnlyList<string> targets, CancellationToken ct) =>
         wire.CallAsync<DecisionPreview>("ctl.preview", new { op, targets }, ct, 15_000);

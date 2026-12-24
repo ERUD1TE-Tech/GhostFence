@@ -74,7 +74,7 @@ public sealed class ResponseTests : IDisposable
         Assert.Equal(RegistryValueKind.ExpandString, k.GetValueKind("Updater"));
 
         Assert.Null(Ledger.Verify(_t.Store));                              // proposed, applying(prior state), applied, undone
-        Assert.Equal(1, (long)_t.Store.Scalar("SELECT COUNT(*) FROM audit_ledger WHERE payload LIKE 'action % applying %prior=%'")!);
+        Assert.Equal(1, (long)_t.Store.Scalar("SELECT COUNT(*) FROM audit_ledger WHERE payload LIKE 'action % applying%prior=%'")!);
     }
 
     [Fact]
@@ -142,6 +142,45 @@ public sealed class ResponseTests : IDisposable
             Assert.False(File.Exists(file));
             Assert.Equal("undone", _r.Undo(a.Id, T0).Status);
             Assert.Equal("x", File.ReadAllText(file));
+        }
+        finally { File.Delete(file); }
+    }
+
+    private long InsertAction(string kind, string status)
+    {
+        return (long)_t.Store.Scalar("""
+            INSERT INTO actions(incident_id,kind,target,status,prior,preview,proposed_at)
+            VALUES('I-TEST',$k,'t',$s,'{}','p',$n) RETURNING id
+            """, null, ("$k", kind), ("$s", status), ("$n", Store.Iso(T0)))!;
+    }
+
+    [Fact]
+    public void Unknown_action_kind_is_refused_at_apply_and_at_undo()
+    {
+        var x = InsertAction("x", "proposed");
+        var done = _r.Approve(x, T0.AddMinutes(1));
+        Assert.Equal("refused", done.Status);
+        Assert.Contains("Unknown action kind", done.Detail);
+        var y = InsertAction("x", "applied");
+        Assert.Equal("refused", _r.Undo(y, T0.AddMinutes(1)).Status);
+    }
+
+    [Fact]
+    public void A_startup_file_replaced_between_preview_and_apply_is_refused()
+    {
+        var dir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        if (!Directory.Exists(dir)) return;
+        var file = Path.Combine(dir, $"gf-test-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(file, "x");
+        try
+        {
+            var m = new Member("startup:" + file.ToLowerInvariant(), "finding", "Startup", "NewUnsigned", file, T0.ToString("O"), [], [], "Unsigned");
+            var a = Assert.Single(_r.Propose(Inc(m), T0));
+            var stamp = File.GetLastWriteTimeUtc(file);
+            File.WriteAllText(file, "y");                                   // same size, same timestamp: only the hash differs
+            File.SetLastWriteTimeUtc(file, stamp);
+            Assert.Equal("refused", _r.Approve(a.Id, T0).Status);
+            Assert.True(File.Exists(file));
         }
         finally { File.Delete(file); }
     }

@@ -5,7 +5,7 @@ using Forms = System.Windows.Forms;
 
 namespace GhostFence.App;
 
-/// <summary>The tray icon: the ghost, plus a number when alerts need a look and a slash when not everything is visible. No green "all clear" mark.</summary>
+/// <summary>The tray icon (docs/ux/tokens.md): the ghost, plus a number when alerts need a look and a slash when not everything is visible. No green "all clear" mark.</summary>
 internal sealed class Tray : IDisposable
 {
     private readonly Forms.NotifyIcon _icon = new() { Visible = true, Text = "GhostFence" };
@@ -19,21 +19,23 @@ internal sealed class Tray : IDisposable
             _base = new Drawing.Icon(s, 32, 32);
         var menu = new Forms.ContextMenuStrip { Renderer = new Skin(), ShowImageMargin = false, Padding = new Forms.Padding(4), Font = new Drawing.Font("Segoe UI", 9.5f) };
         var status = new Forms.ToolStripMenuItem { Enabled = false };
-        var start = Item("Start monitoring service", () => Service("Start-Service GhostFence"));
+        var start = Item("Start monitoring service", () => Service("Start-Service GhostFence"), "Asks Windows for permission, then starts the GhostFence service.");
         var stop = Item("Stop monitoring service", () =>
         {
             if (Forms.MessageBox.Show("Stop the GhostFence service? Nothing is watched until you start it again.", "GhostFence", Forms.MessageBoxButtons.OKCancel, Forms.MessageBoxIcon.Warning) == Forms.DialogResult.OK)
                 Service("Stop-Service GhostFence");
         });
-        var restart = Item("Restart monitoring service", () => Service("Restart-Service GhostFence"));
-        menu.Items.AddRange([status, new Forms.ToolStripSeparator(), Item("Open GhostFence", open), Item("Review alerts", () => go("Review")),
-            Item("Minor events", () => go("Seen")), Item("Activity", () => go("Record")), new Forms.ToolStripSeparator(), start, stop, restart,
-            new Forms.ToolStripSeparator(), Item("Close this icon (monitoring continues)", closeIcon)]);
-        if (!Monitor.Service) menu.Items.Add(Item("Quit and stop watching", quit));
+        stop.AccessibleDescription = "Asks Windows for permission and for confirmation, then stops the GhostFence service.";
+        var restart = Item("Restart monitoring service", () => Service("Restart-Service GhostFence"), "Asks Windows for permission, then restarts the GhostFence service.");
+        menu.Items.AddRange([status, new Forms.ToolStripSeparator(), Item("Open GhostFence", open, "Opens the GhostFence window."), Item("Review alerts", () => go("Review"), "Opens the Review page."),
+            Item("Minor events", () => go("Seen"), "Opens the Minor events page."), Item("Activity", () => go("Record"), "Opens the Activity page."), new Forms.ToolStripSeparator(), start, stop, restart,
+            new Forms.ToolStripSeparator(), Item("Close this icon (monitoring continues)", closeIcon, "Removes the tray icon. GhostFence keeps watching.")]);
+        if (!Monitor.Service) menu.Items.Add(Item("Quit and stop watching", quit, "Closes GhostFence and stops watching."));
         menu.Opening += (_, _) =>
         {
             var running = Monitor.Running;
             status.Text = running ? "●  Monitoring active" : "○  Monitoring stopped";
+            status.AccessibleName = running ? "Monitoring active" : "Monitoring stopped";   // the bullet is a picture, not a word
             start.Enabled = !running; stop.Enabled = running; restart.Enabled = running;
             Skin.Refresh();
         };
@@ -42,7 +44,8 @@ internal sealed class Tray : IDisposable
         Set(0, false, "GhostFence");
     }
 
-    private static Forms.ToolStripMenuItem Item(string text, Action click) => new(text, null, (_, _) => click()) { Padding = new Forms.Padding(0, 4, 0, 4) };
+    private static Forms.ToolStripMenuItem Item(string text, Action click, string? says = null) =>
+        new(text, null, (_, _) => click()) { Padding = new Forms.Padding(0, 4, 0, 4), AccessibleName = text, AccessibleDescription = says };
 
     /// <summary>The service is controlled by Administrators only, so each command asks Windows for one elevation prompt.</summary>
     private static void Service(string command)

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace GhostFence.Safety;
 
 /// <summary>
-/// Display safety: the one place where an attacker-controlled string (a file name, a path,
+/// Display safety (docs/FRONTEND_DESIGN.md section 7): the one place where an attacker-controlled string (a file name, a path,
 /// a publisher, a command line) becomes text a person may read. Tray, window and report all go through here, so there is
 /// one set of rules to test. It hides nothing that is not a control or a way to reorder or conceal text, and it never judges.
 /// Known limit: look-alike letters from other scripts (a Cyrillic "a" in a Latin name) are ordinary text and pass through; the

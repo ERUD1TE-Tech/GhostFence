@@ -15,6 +15,8 @@ internal sealed class MinorEventWindow : Window
         Title = "GhostFence";
         Width = 640; Height = 620; MinWidth = 480; MinHeight = 360;
         Look.Frame(this);
+        Look.KeepFocus(this);
+        System.Windows.Automation.AutomationProperties.SetName(this, "Details of minor event: " + g.Title);
         SetResourceReference(FontFamilyProperty, "Sans");
         FontSize = 14;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

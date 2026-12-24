@@ -32,7 +32,7 @@ public static class Diag
                 ("$t", Store.Iso(now)), ("$m", message.Length > SampleChars ? message[..SampleChars] : message));
             return true;
         }
-        catch (Microsoft.Data.Sqlite.SqliteException) { return false; } // Limit: DB unavailable; the caller's ILogger line is the only fallback
+        catch (Microsoft.Data.Sqlite.SqliteException) { return false; } // ponytail: DB unavailable; the caller's ILogger line is the only fallback
     }
 
     /// <summary>Exception type, message and the first stack frames; enough to find the line without a debugger.</summary>
@@ -81,7 +81,7 @@ public static class Diag
     }
 
     /// <summary>
-    /// Who changed what, and how much proof of presence there was. Control-pipe decisions in service mode had an elevated token
+    /// Who changed what, and how much proof of presence there was (docs/DESIGN.md 9m). Control-pipe decisions in service mode had an elevated token
     /// at the desk; console mode is developer mode; the command line has no proof at all. The three are listed apart so a reviewer cannot read one as another.
     /// The command-line count is derived: state-change rows minus the ones control-pipe decisions account for.
     /// </summary>

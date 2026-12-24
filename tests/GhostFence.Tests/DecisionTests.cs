@@ -2,7 +2,7 @@ using GhostFence.Engine;
 
 namespace GhostFence.Tests;
 
-/// <summary>The decision engine against a real temp store, a fake clock and fake identities. No pipe.</summary>
+/// <summary>The decision engine (docs/DESIGN.md 9m, THREAT_MODEL_F4 invariants I1-I8) against a real temp store, a fake clock and fake identities. No pipe.</summary>
 public sealed class DecisionTests
 {
     internal static readonly DateTime T0 = new(2026, 12, 21, 10, 0, 0, DateTimeKind.Utc);

@@ -10,7 +10,13 @@ public sealed record ConfidenceCfg(double QualityEvent, double QualityResolved, 
 public sealed record ScoringConfig(Dictionary<string, Weighted> Risk, Dictionary<string, Weighted> Reducers, Bands Bands,
     int MinIncidentRisk, int AlertRisk, ConfidenceCfg Confidence, Dictionary<string, string> Titles,
     Dictionary<string, string> Actions, string[] SuspiciousCommands, string[] SharedHosts, string[] Lolbins,
-    Dictionary<string, string>? EventTitles = null, Dictionary<string, string>? EventMeanings = null);
+    Dictionary<string, string>? EventTitles = null, Dictionary<string, string>? EventMeanings = null,
+    CoverageGapCfg? CoverageGap = null, Vendor[]? Vendors = null, double? CriticalNeedsWeight = null);
+
+/// <summary>Caps the score of an incident whose only drivers are <paramref name="Factors"/> while a signature could not be read.</summary>
+public sealed record CoverageGapCfg(double Cap, string[] Factors);
+/// <summary>A publisher and the folders its signed programs normally live in (regexes over the full path).</summary>
+public sealed record Vendor(string Name, string Signer, string[] Paths);
 
 /// <summary>One thing that can join an incident: an open finding or a stored event. Time is Unix seconds.</summary>
 public sealed class Fact
@@ -77,14 +83,28 @@ internal static class RuleSet
     }
 
     /// <summary>Every assignment of distinct facts to the steps that fits the join, window and order.</summary>
-    internal static List<Fact[]> Match(Rule r, IReadOnlyList<Fact> facts)
+    internal static List<Fact[]> Match(Rule r, IReadOnlyList<Fact> facts) => Match(r, facts, int.MaxValue, out _);
+
+    /// <summary>Most candidate facts one rule may examine per refresh. Hitting it is reported, never silent.</summary>
+    internal const int DefaultBudget = 2_000_000;
+
+    /// <summary>
+    /// Bounded search: facts are tried in a fixed order (time, then key), so the same evidence gives the same hits in any delivery order.
+    /// <paramref name="truncated"/> is true when the budget ran out and later combinations were not explored.
+    /// </summary>
+    internal static List<Fact[]> Match(Rule r, IReadOnlyList<Fact> input, int budget, out bool truncated)
     {
+        var facts = input.OrderBy(f => f.T).ThenBy(f => f.Kind, StringComparer.Ordinal).ThenBy(f => f.Key, StringComparer.Ordinal).ToList();
         var hits = new List<Fact[]>();
         var pick = new Fact[r.Steps.Length];
+        var spent = 0;
+        var cut = false;
         void Go(int i)
         {
             foreach (var f in facts)
             {
+                if (cut) return;
+                if (++spent > budget) { cut = true; return; }
                 if (!Fits(r.Steps[i], f) || Array.IndexOf(pick, f, 0, i) >= 0) continue;
                 pick[i] = f;
                 if (!Consistent(r, pick, i + 1)) continue;
@@ -92,6 +112,7 @@ internal static class RuleSet
             }
         }
         Go(0);
+        truncated = cut;
         return hits;
     }
 
@@ -170,7 +191,11 @@ public sealed class Model
     {
         var miss = factors.Distinct().Aggregate(1.0, (a, f) => a * (1 - (_w.TryGetValue(f, out var w) ? w.Weight : 0)));
         var keep = reducers.Distinct().Aggregate(1.0, (a, r) => a * (1 - (Cfg.Reducers.TryGetValue(r, out var w) ? w.Weight : 0)));
-        return Math.Round(100 * (1 - miss) * keep, 1);
+        var score = Math.Round(100 * (1 - miss) * keep, 1);
+        // Critical must mean something: many weak signals add up to High at most. Needs at least one factor of real weight (scoring.json critical_needs_weight).
+        if (Cfg.CriticalNeedsWeight is { } need && score >= Cfg.Bands.Critical && !factors.Any(f => _w.TryGetValue(f, out var w) && w.Weight >= need))
+            return Cfg.Bands.Critical - 1;
+        return score;
     }
 
     public string Band(double risk) =>
@@ -203,6 +228,27 @@ public sealed class Model
         if (f.SigStatus == nameof(SigStatus.Packaged)) ids.Add("packaged_signature");
         if (f.Signer is not null && knownPublisher(f.Signer)) ids.Add("known_publisher");
         if (f.Reasons.Contains("update_like")) ids.Add("update_like");
+        if (InVendorLocation(f)) ids.Add("vendor_location");
         return ids;
     }
+
+    /// <summary>Verified signature, exact signer and a path under that vendor's expected folder. All three, or nothing.</summary>
+    internal bool InVendorLocation(Fact f)
+    {
+        if (f.SigStatus != nameof(SigStatus.Valid) || f.Signer is null || f.ExePath is null || Cfg.Vendors is null) return false;
+        string full;
+        try { full = Path.GetFullPath(f.ExePath); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+        return Cfg.Vendors.Any(v => string.Equals(v.Signer, f.Signer, StringComparison.Ordinal)
+            && v.Paths.Any(p => Regex.IsMatch(full, p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
+    }
+
+    /// <summary>
+    /// A signature that could not be read is a gap in checking. While any scored member is in that state and every driver of the score is
+    /// one a normal, new, persistent program also has, the score cannot pass the cap. Returns the (possibly capped) risk; the incident is still kept.
+    /// </summary>
+    public double CapForCoverageGap(IEnumerable<Fact> scored, IEnumerable<string> factors, double risk) =>
+        Cfg.CoverageGap is { } g && risk > g.Cap
+        && scored.Any(f => f.Kind != "event" && f.SigStatus == nameof(SigStatus.Unresolved))
+        && factors.All(x => g.Factors.Contains(x))
+            ? g.Cap : risk;
 }
