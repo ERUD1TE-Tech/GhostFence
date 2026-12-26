@@ -212,8 +212,13 @@ public sealed class Store : IDisposable
     public void InsertMany(IEnumerable<Observation> all)
     {
         using var tx = Conn.BeginTransaction();
-        foreach (var o in all) Insert(o, tx);
+        InsertMany(all, tx);
         tx.Commit();
+    }
+
+    internal void InsertMany(IEnumerable<Observation> all, SqliteTransaction tx)
+    {
+        foreach (var o in all) Insert(o, tx);
     }
 
     internal List<object?[]> Rows(string sql, params (string, object?)[] p) => Rows(null, sql, p);

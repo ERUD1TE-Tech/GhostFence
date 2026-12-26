@@ -17,7 +17,9 @@ if (cmd is not ("inventory" or "baseline" or "diff" or "status" or "incidents" o
 
 if (cmd == "ports") // ghostfence ports : current TCP listeners + UDP endpoints (read-only snapshot; bind address is not remote reachability)
 {
-    foreach (var l in new NativeListenerSource().Read().OrderBy(l => l.Protocol).ThenBy(l => l.Port)) Console.WriteLine(Listeners.Describe(l));
+    var read = new NativeListenerSource().Read();
+    foreach (var l in read.Rows.OrderBy(l => l.Protocol).ThenBy(l => l.Port)) Console.WriteLine(Listeners.Describe(l));
+    if (read.FailedTables > 0) Console.Error.WriteLine($"{read.FailedTables} of 4 listener tables could not be read; the list above is partial.");
     return 0;
 }
 
@@ -340,7 +342,7 @@ if (cmd == "status") // what the monitor knows: open findings, sensor/watcher he
 }
 var fi = new FileInspector(store);
 var sw = Stopwatch.StartNew();
-var scan = Inventory.Run([new ProcessSensor(fi), new ServiceSensor(fi), new TaskSensor(fi), new AutorunSensor(fi)]);
+var scan = Inventory.Run([new ProcessSensor(fi), new ServiceSensor(fi), new TaskSensor(fi), new AutorunSensor(fi), new ListenerSensor(fi, new NativeListenerSource())]);
 var scanMs = sw.ElapsedMilliseconds;
 
 void Health()
@@ -381,7 +383,7 @@ switch (cmd)
 
     default: // diff
         if (!Baseline.Exists(store)) { Console.Error.WriteLine("No baseline yet: run `ghostfence baseline` first."); return 2; }
-        var findings = Baseline.Diff(store, scan);
+        var findings = Baseline.Diff(store, ListenerSeed.ForDiff(store, scan));   // a read-only look: listeners are not judged until the monitor has seeded them
         var notable = findings.Where(f => f.Notable).ToList();
         if (notable.Count == 0) Console.WriteLine("Nothing notable found.");
         foreach (var f in findings.Where(f => all || f.Notable))

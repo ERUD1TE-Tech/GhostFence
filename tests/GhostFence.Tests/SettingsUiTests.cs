@@ -69,7 +69,7 @@ public sealed class SettingsUiTests
     }
 
     [Fact]
-    public async Task Snooze_clears_and_a_locked_row_is_refused()
+    public async Task Snooze_clears_and_listening_ports_is_a_real_switch_that_confirms_before_it_lowers_protection()
     {
         await using var r = new Run("settings");
         var until = DateTime.UtcNow.AddHours(1).ToString("o");
@@ -77,8 +77,13 @@ public sealed class SettingsUiTests
         var pre = await r.Client.PreviewSettings(snooze, Ct());
         Assert.Equal(until, (await r.Client.SetSettings(snooze, null, pre.Value, Ct())).Value!.SnoozeUntil);
         Assert.Null((await r.Client.SetSettings(new SettingsPatch(SnoozeUntil: ""), null, null, Ct())).Value!.SnoozeUntil);
-        var locked = await r.Client.SetSettings(new SettingsPatch(Features: Ex("feature.listening_ports", "on")), null, null, Ct());
-        Assert.Equal("refused:locked", locked.Reason);
+        var off = new SettingsPatch(Features: Ex("feature.listening_ports", "off"), Expected: Ex("feature.listening_ports", "on"));
+        Assert.Equal("refused:confirm_required", (await r.Client.SetSettings(off, null, null, Ct())).Reason);
+        var done = await r.Client.SetSettings(off, null, (await r.Client.PreviewSettings(off, Ct())).Value, Ct());
+        var row = done.Value!.Features.Single(f => f.Key == "feature.listening_ports");
+        Assert.Equal(("off", false), (row.State, row.Locked));
+        var back = await r.Client.SetSettings(new SettingsPatch(Features: Ex("feature.listening_ports", "on")), null, null, Ct());   // raising needs no confirmation
+        Assert.Equal("on", back.Value!.Features.Single(f => f.Key == "feature.listening_ports").State);
     }
 
     [Fact]

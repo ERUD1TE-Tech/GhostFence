@@ -23,6 +23,9 @@
     "lolbin_target":     { "weight": 0.20, "text": "it runs through a general-purpose Windows tool that attackers often reuse" },
     "encoded_command":    { "weight": 0.50, "text": "its command line contains an encoded (hidden) command" },
     "runs_as_system":     { "weight": 0.10, "text": "it runs with the highest privileges on this computer" },
+    // A listener bound to all addresses (or a specific non-loopback one) accepts connections from other computers, not only this one. Whether anyone can
+    // actually reach it depends on the firewall and network, which GhostFence does not see. Loopback-only listeners get nothing here.
+    "listens_on_network": { "weight": 0.30, "text": "it is set to accept connections from other computers on the network, not only from this one (a firewall may still block them)" },
 
     // The three exact cases. 1) Windows was told to record less. 2) The record of activity was erased. 3) Something suspicious appeared (the rest of this list).
     "audit_policy_reduced":            { "weight": 0.60, "text": "Windows was told to record less: success or failure auditing was removed from a category" },
@@ -70,7 +73,7 @@
   // The incident is still recorded and shown, with the reason.
   "coverage_gap": {
     "cap": 45,
-    "factors": ["new_entity", "persistence", "user_writable_path", "chain_program_then_persistence", "signature_unchecked", "runs_as_system"]
+    "factors": ["new_entity", "persistence", "user_writable_path", "chain_program_then_persistence", "signature_unchecked", "runs_as_system", "listens_on_network"]
   },
   // Known vendors. A reducer applies ONLY when the signature verifies, the signer is exactly this publisher, AND the file is under one of these
   // folders (regex over the full path, anchored at the start, case-insensitive). The same name in Temp or Downloads gets nothing.
@@ -100,6 +103,7 @@
     "Autorun": "A new program was set to start at sign-in",
     "Startup": "A new item was added to the Startup folder",
     "Executable": "A new program is running",
+    "Listener": "A program started waiting for connections",
     "Event": "Windows recorded a security event",
     "Changed": "An existing item on this computer changed"
   },
@@ -156,6 +160,7 @@
     "inspect_service": "Look at the service's settings (Services app) and what file it starts.",
     "inspect_task": "Look at the scheduled task's trigger and the program it runs (Task Scheduler).",
     "inspect_autorun": "Check the Run entry or Startup item and the file it points at.",
+    "inspect_listener": "Check which program is waiting for connections and whether you expect it to.",
     "review_event_log": "Read the surrounding Windows event log entries around that time.",
     "review_signins": "Open Event Viewer, then Windows Logs, then Security, and look at the sign-in entries (Event IDs 4624 and 4625) around this time. If you do not recognise the address or the account, change that account's password.",
     "review_accounts": "Open Computer Management, then Local Users and Groups, and check the Users and the Administrators entries. If you do not recognise an account, disable it.",

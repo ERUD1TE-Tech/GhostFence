@@ -8,7 +8,7 @@ public static class SchemaInfo
 }
 
 /// <summary>Process = one running instance (evidence only); Executable = a file seen running.</summary>
-public enum Category { Process, Executable, Service, ScheduledTask, Autorun, Startup, Event }
+public enum Category { Process, Executable, Service, ScheduledTask, Autorun, Startup, Event, Listener }
 
 /// <summary>
 /// One normalized fact about the host. Immutable. Evidence (raw payload) is stored

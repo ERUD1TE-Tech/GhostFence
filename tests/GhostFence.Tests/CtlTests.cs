@@ -394,7 +394,7 @@ public sealed class CtlPipeTests
             }
             var status = await new GhostFenceClient(r.ReadPipe).StatusAsync(null, Ct());
             Assert.NotNull(status.Value);                                            // answered (Stale here only because this test database has no monitor heartbeat)
-            Assert.Equal(4, status.Value.Coverage.Count);
+            Assert.Equal(5, status.Value.Coverage.Count);
         }
         finally { foreach (var c in held) c.Dispose(); }
     }

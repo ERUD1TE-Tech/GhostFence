@@ -138,6 +138,7 @@ internal static partial class Look
         "ScheduledTask" => "Scheduled task",
         "Autorun" => "Starts with Windows (registry)",
         "Startup" => "Startup folder item",
+        "Listener" => "Waiting for connections",
         _ => "Program",
     };
 
@@ -156,6 +157,7 @@ internal static partial class Look
         "audit_log_cleared" => "The Security log was erased.",
         "system_log_cleared" => "The System log was erased.",
         "persistence" => "It is set to start on its own.",
+        "listens_on_network" => "It accepts connections from other computers, not only from this one.",
         "no_executable" => "It points at no program GhostFence could find.",
         "hijack_point" => "It sits where Windows looks when it starts programs.",
         "path_changed" => "It now runs from a different place than before.",
@@ -202,7 +204,7 @@ internal static partial class Look
         if (Found().Match(payload) is { Success: true } f)
         {
             var key = f.Groups[1].Value;
-            return key.StartsWith("exe:") ? "Program" : key.StartsWith("svc:") ? "Service" : key.StartsWith("task:") ? "Scheduled task"
+            return key.StartsWith("exe:") ? "Program" : key.StartsWith("listen:") ? "Listening port" : key.StartsWith("svc:") ? "Service" : key.StartsWith("task:") ? "Scheduled task"
                 : key.StartsWith("run:") || key.StartsWith("hijack:") || key.StartsWith("startup:") ? "Startup" : "Windows";
         }
         if (IsDecision(payload)) return "You";

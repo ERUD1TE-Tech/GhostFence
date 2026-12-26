@@ -12,7 +12,7 @@ public static class Findings
     /// a process exiting is not a remediation, so they stay open as a review queue until approved
     /// or re-baselined, and never re-alert for the same fingerprint.
     /// </summary>
-    private static bool AutoResolves(Category c) => c is Category.Service or Category.ScheduledTask or Category.Autorun or Category.Startup;
+    private static bool AutoResolves(Category c) => c is Category.Service or Category.ScheduledTask or Category.Autorun or Category.Startup or Category.Listener;
 
     public static string Fingerprint(Finding f) => f.Current?.Fingerprint ?? f.Class.ToString();
 
@@ -66,7 +66,7 @@ public static class Findings
     public sealed record OpenFinding(string Key, string Class, string Category, string Target, string Reasons, string Since, bool Notable);
     public sealed record HealthRow(string Name, string Status, string Detail, string UpdatedAt);
 
-    /// <summary>State is ok / partial / error from the sensor, "stale" when it has not reported for two heartbeats, "unknown" when it never has.</summary>
+    /// <summary>State is ok / partial / error from the sensor, "stale" when it has not reported for two heartbeats, "unknown" when it never has, "off" when the person switched its feature off.</summary>
     public sealed record CoverageRow(string Sensor, string State, long? Items, long? Hidden, long? Uninspected, string? UpdatedAt, long? AgeSeconds);
     public sealed record MonitorRow(string State, string? UpdatedAt, long? AgeSeconds);
 
@@ -79,11 +79,13 @@ public static class Findings
     public static List<CoverageRow> Coverage(Store s, DateTime now)
     {
         var rows = s.Rows("SELECT name,status,items,hidden,uninspected,updated_at FROM sensor_health WHERE name LIKE 'sensor:%'").ToDictionary(r => (string)r[0]!);
+        var listenersOff = !Settings.Read(s, now).On(Settings.ListeningPorts);
         return [.. Correlator.SensorNames.Select(n =>
         {
-            if (!rows.TryGetValue(n, out var r)) return new CoverageRow(n, "unknown", null, null, null, null, null);
+            var off = n == "sensor:listeners" && listenersOff;   // switched off by the person: a choice, not a fault; what was last read stays visible
+            if (!rows.TryGetValue(n, out var r)) return new CoverageRow(n, off ? "off" : "unknown", null, null, null, null, null);
             var age = AgeSeconds((string)r[5]!, now);
-            return new CoverageRow(n, Stale(age) ? "stale" : (string)r[1]!, r[2] as long?, r[3] as long?, r[4] as long?, (string)r[5]!, age);
+            return new CoverageRow(n, off ? "off" : Stale(age) ? "stale" : (string)r[1]!, r[2] as long?, r[3] as long?, r[4] as long?, (string)r[5]!, age);
         })];
     }
 
@@ -154,6 +156,7 @@ public sealed class Pipeline(Store store, IReadOnlyDictionary<Area, ISensor> sen
         var scan = Inventory.Run(run, now);
         RecordHealth(scan);
         Baseline.Upgrade(store, scan);
+        scan = ListenerSeed.Apply(store, scan);   // first complete read of the listener sensor is state, not news
         var raised = Findings.Reconcile(store, Baseline.Diff(store, scan), scan.Complete, now, scan.Unseen);
         foreach (var f in raised) Record(f, now);
         return raised;

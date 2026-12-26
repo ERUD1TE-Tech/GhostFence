@@ -113,7 +113,7 @@ public sealed class UiContractTests
         var fresh = Call(s, """{"v":1,"method":"status"}""").GetProperty("result");
         Assert.Equal("unknown", fresh.GetProperty("monitor").GetProperty("state").GetString());
         var cov = fresh.GetProperty("coverage");
-        Assert.Equal(4, cov.GetArrayLength());                          // every expected sensor appears, even if it never reported
+        Assert.Equal(5, cov.GetArrayLength());                         // every expected sensor appears, even if it never reported
         Assert.All(cov.EnumerateArray(), c => Assert.Equal("unknown", c.GetProperty("state").GetString()));
 
         var p = Pipe(s);

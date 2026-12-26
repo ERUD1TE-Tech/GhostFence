@@ -47,19 +47,26 @@ public static class Baseline
     public static int Take(Store s, Scan scan)
     {
         var items = scan.Observations.Where(o => o.Category != Category.Process).ToList();
-        s.InsertMany(items.Select(o => o with { Action = "baselined" }));
         using var tx = s.Conn.BeginTransaction();
         s.Exec("DELETE FROM baseline_state", tx);
+        Put(s, tx, items, scan.TimeUtc);
+        ListenerSeed.AfterTake(s, tx, scan);
+        tx.Commit();
+        Ledger.Append(s, $"baseline entities={items.Count} categories={string.Join(',', items.Select(i => i.Category).Distinct())}", scan.TimeUtc);
+        return items.Count;
+    }
+
+    /// <summary>Records <paramref name="items"/> as baseline state (and their "baselined" evidence) inside the caller's transaction.</summary>
+    internal static void Put(Store s, Microsoft.Data.Sqlite.SqliteTransaction tx, List<Observation> items, DateTime ts)
+    {
+        s.InsertMany(items.Select(o => o with { Action = "baselined" }), tx);
         foreach (var o in items)
             s.Exec("""
                 INSERT OR REPLACE INTO baseline_state(key,category,baselined_at,fingerprint,exe_path,command_line,hash,signer,sig_status,fp_version)
                 VALUES($k,$c,$t,$f,$p,$cmd,$h,$sg,$st,$v)
-                """, tx, ("$k", o.EntityKey), ("$c", o.Category.ToString()), ("$t", Store.Iso(scan.TimeUtc)),
+                """, tx, ("$k", o.EntityKey), ("$c", o.Category.ToString()), ("$t", Store.Iso(ts)),
                 ("$f", o.Fingerprint), ("$p", o.ExecutablePath), ("$cmd", o.CommandLine), ("$h", o.Hash),
                 ("$sg", o.Signer), ("$st", o.SignatureStatus), ("$v", SchemaInfo.FingerprintVersion));
-        tx.Commit();
-        Ledger.Append(s, $"baseline entities={items.Count} categories={string.Join(',', items.Select(i => i.Category).Distinct())}", scan.TimeUtc);
-        return items.Count;
     }
 
     private sealed record Row(string Key, Category Category, string Fingerprint, string? Path, string? Cmd,
@@ -113,13 +120,17 @@ public static class Baseline
         {
             // Running-process executables come and go; only configuration-type entities can be "removed",
             // and only when that sensor read everything.
-            if (b.Category is Category.Executable || !complete.Contains(b.Category) || current.ContainsKey(b.Key) || Findings.IsUnseen(b.Key, unseen)) continue;
+            // A listener that went away is a change of state, not a finding; it is only ever reported by its absence from the current scan.
+            if (b.Category is Category.Executable or Category.Listener || !complete.Contains(b.Category) || current.ContainsKey(b.Key) || Findings.IsUnseen(b.Key, unseen)) continue;
             findings.Add(new(b.Key, b.Category, FindingClass.Removed, false, ["no_longer_present"], null));
         }
         return findings.OrderByDescending(f => f.Notable).ThenBy(f => f.Category).ThenBy(f => f.Key).ToList();
     }
 
     private static bool IsHijackPoint(Observation o) => o.EntityKey.StartsWith("hijack:", StringComparison.Ordinal);
+
+    /// <summary>A listener bound to more than this computer (any address, or a specific non-loopback one). The bind address is not reachability: a firewall may still block it.</summary>
+    private static bool ListensOnNetwork(Observation o) => o.Category == Category.Listener && !o.EntityKey.Contains("|loopback|", StringComparison.Ordinal);
 
     public static Finding Classify(Observation o)
     {
@@ -137,14 +148,15 @@ public static class Baseline
         if (persistence) reasons.Add("persistence");
         if (o.ExecutablePath is null && persistence) reasons.Add("no_executable");
         if (IsHijackPoint(o)) reasons.Add("hijack_point");
+        if (ListensOnNetwork(o)) reasons.Add("listens_on_network");
 
         var bad = sig is "Unsigned" or "Invalid";
         var cls = writable ? FindingClass.NewUserWritable
                 : bad ? FindingClass.NewUnsigned
                 : sig is "Unresolved" or null ? FindingClass.Unresolved
                 : FindingClass.NewSigned;
-        // New persistence is always notable; a new running file only when it is unsigned/invalid.
-        return new(o.EntityKey, o.Category, cls, persistence || bad, [.. reasons], o);
+        // New persistence is always notable; a new running file only when it is unsigned/invalid; a new listener also when its file sits in a writable folder.
+        return new(o.EntityKey, o.Category, cls, persistence || bad || (o.Category == Category.Listener && writable), [.. reasons], o);
     }
 
     private static Finding Changed(Row b, Observation o)
@@ -165,6 +177,7 @@ public static class Baseline
         // Same file, new build, same valid publisher: looks like an update, not an attack.
         var updateLike = reasons is ["hash_changed"] && o.SignatureStatus == "Valid" && b.Signer == o.Signer;
         if (updateLike) reasons.Add("update_like");
+        if (ListensOnNetwork(o)) reasons.Add("listens_on_network");
         return new(o.EntityKey, o.Category, FindingClass.KnownButChanged, !updateLike, [.. reasons], o);
     }
 }

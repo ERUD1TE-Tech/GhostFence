@@ -118,10 +118,10 @@
                                                                             {
                                                                                 "key":  "feature.listening_ports",
                                                                                 "label":  "Listening ports",
-                                                                                "description":  "Notices when a program starts listening for connections from other computers.",
-                                                                                "state":  "off",
-                                                                                "locked":  true,
-                                                                                "reason":  "not available yet"
+                                                                                "description":  "Watches which programs wait for network connections, and tells you when a new one appears.",
+                                                                                "state":  "on",
+                                                                                "locked":  false,
+                                                                                "reason":  null
                                                                             },
                                                                             {
                                                                                 "key":  "feature.process_audit",

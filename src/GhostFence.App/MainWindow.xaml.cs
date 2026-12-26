@@ -169,7 +169,7 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or TimeoutException or ContractException or UnauthorizedAccessException or UntrustedServerException) { return false; }
     }
 
-    private static bool Full(StatusInfo s) => s.Coverage.All(c => c.State == "ok");
+    private static bool Full(StatusInfo s) => s.Coverage.All(c => c.State is "ok" or "off");   // "off" is a choice the person made, not a source that cannot be read
 
     // ---- header and monitor card ------------------------------------------------------------------------------------------
 
@@ -375,6 +375,7 @@ public partial class MainWindow : Window
             ("Services", "Windows services", "sensor:service", new[] { "Service" }),
             ("Scheduled tasks", "Tasks set to run later", "sensor:task", new[] { "ScheduledTask" }),
             ("Startup entries", "Run keys and startup folders", "sensor:autorun", new[] { "Autorun", "Startup" }),
+            ("Listening ports", "Programs waiting for connections", "sensor:listeners", new[] { "Listener" }),
         })
         {
             var c = s.Coverage.FirstOrDefault(x => x.Sensor == sensor);
@@ -382,7 +383,7 @@ public partial class MainWindow : Window
             source.Children.Add(Cell(name, bold: true));
             source.Children.Add(Cell(looks, quiet: true));
             if (c?.State is not "ok")
-                source.Children.Add(Cell(c?.State switch { "partial" => $"{c.Hidden} hidden", "error" => "not visible", "stale" => "may be stuck", _ => "no report yet" }, quiet: true, colour: "Text"));
+                source.Children.Add(Cell(c?.State switch { "partial" => $"{c.Hidden} hidden", "error" => "not visible", "stale" => "may be stuck", "off" => "switched off by you", _ => "no report yet" }, quiet: true, colour: "Text"));
             var flagged = _open.Items.Count(i => categories.Contains(i.Category));
             WatchTable.Children.Add(Rule(TableRow(WatchColumns, source, Cell(c?.Items?.ToString("N0") ?? "–", right: true, gap: true), Cell(c?.UpdatedAt is { } u ? Age(u) : "not yet"),
                 Cell(flagged.ToString(), right: true, bold: flagged > 0, colour: flagged > 0 ? "Accent" : null))));

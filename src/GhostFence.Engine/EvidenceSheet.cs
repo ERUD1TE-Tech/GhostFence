@@ -73,7 +73,8 @@ public static class EvidenceSheet
         Add("First seen", stored.Select(x => x.First).Order(StringComparer.Ordinal).FirstOrDefault(), "time");
         Add("Last seen", stored.Select(x => x.Last).OrderDescending(StringComparer.Ordinal).FirstOrDefault(), "time");
         foreach (var x in g.Select(x => x.Key).Distinct().Take(KeysPerItem))
-            if (HowItRuns(x) is { } how) Add(how.Label, Text(how.Where, 400), "mono");
+            if (x.StartsWith("listen:", StringComparison.Ordinal)) { foreach (var r in ListenerRows(s, x)) Add(r.Label, r.Value); }
+            else if (HowItRuns(x) is { } how) Add(how.Label, Text(how.Where, 400), "mono");
         foreach (var cmd in stored.Select(x => Command(x.Cmd)).Where(c => c.Length > 0 && !string.Equals(c.Trim('"'), first.Target, StringComparison.OrdinalIgnoreCase)).Distinct())
             Add("Starts with", cmd, "mono");
         Add("User", Text(IpcApi.AccountName(stored.Select(x => x.User).FirstOrDefault(x => !string.IsNullOrEmpty(x))), 200));
@@ -90,6 +91,27 @@ public static class EvidenceSheet
     {
         "run" => ("Run key", rest), "hijack" => ("Registry hook", rest), "svc" => ("Service", rest), "task" => ("Scheduled task", rest), "startup" => ("Startup folder", rest), _ => null,
     } : null;
+
+    /// <summary>
+    /// Where a listener listens and how far that reaches. The key names protocol, scope and port; the stored evidence adds the exact address and the
+    /// owner's name (with the Windows services a shared host runs). The bind address is not proof anyone can connect: a firewall may still block it.
+    /// </summary>
+    private static List<SheetRow> ListenerRows(Store s, string key)
+    {
+        var part = key["listen:".Length..].Split('|');   // tcp|anyaddress|8080|c:\path (the path never matters here)
+        var raw = s.Rows("SELECT r.data FROM observations o JOIN raw_payload r ON r.id=o.raw_id WHERE o.entity_key=$k ORDER BY o.id DESC LIMIT 1", ("$k", key)).FirstOrDefault()?[0] as string;
+        string? Field(string name)
+        {
+            try { return raw is null ? null : System.Text.Json.JsonDocument.Parse(raw).RootElement.TryGetProperty(name, out var v) ? v.ToString() : null; }
+            catch (System.Text.Json.JsonException) { return null; }
+        }
+        var proto = part[0].ToUpperInvariant();
+        var port = part[2] == "dyn" ? "a port Windows picks (49152 or higher)" : part[2];
+        var rows = new List<SheetRow> { new("Listening on", Field("address") is { } a && Field("port") is { } p ? $"{proto} {a}:{p}" : $"{proto}, {(part[2] == "dyn" ? port : "port " + port)}") };
+        rows.Add(new("Reaches", part[1] switch { "loopback" => "This PC only", "anyaddress" => "Any network this PC is on", _ => "One network address, not only this PC" }));
+        if (Field("owner") is { Length: > 0 } owner) rows.Add(new("Program", Text(owner, 200)));
+        return rows;
+    }
 
     private static string Command(string? cmd) => string.IsNullOrWhiteSpace(cmd) ? "" : Display.Detail(Redact.CommandLine(cmd), CommandMax);
 
@@ -148,6 +170,11 @@ public static class EvidenceSheet
         else if (keys.Any(k => k.StartsWith("svc:", StringComparison.Ordinal))) steps.Add("Open the service in the Services app and read which file it starts.");
         else if (keys.Any(k => k.StartsWith("task:", StringComparison.Ordinal))) steps.Add("Open the task in Task Scheduler and read its trigger and the program it runs.");
         else if (keys.Any(k => k.StartsWith("startup:", StringComparison.Ordinal))) steps.Add("Open the Startup folder and check what the item points to.");
+        if (keys.Any(k => k.StartsWith("listen:", StringComparison.Ordinal)))
+        {
+            steps.Add("Check that you expect this program to wait for connections.");
+            steps.Add("Open Resource Monitor, then Network, to see it under Listening Ports.");
+        }
         steps.Add("Check where the file came from and who made it.");
         if (items.Any(x => x.Rows.Any(r => r.Format == "hash"))) steps.Add("Compare its SHA-256 with the one the maker publishes.");
         if (items.Any(x => x.Rows.Any(r => r.Label == "Folder"))) steps.Add("Look at what else starts from that folder.");

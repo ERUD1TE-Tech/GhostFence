@@ -24,6 +24,7 @@ internal static class Correlator
     {
         ["sensor:process"] = [Category.Executable], ["sensor:service"] = [Category.Service],
         ["sensor:task"] = [Category.ScheduledTask], ["sensor:autorun"] = [Category.Autorun, Category.Startup],
+        ["sensor:listeners"] = [Category.Listener],
     };
 
     internal static IEnumerable<string> SensorNames => SensorCategories.Keys;
@@ -119,6 +120,7 @@ internal static class Correlator
         "Service" => ["inspect_service", "inspect_executable"],
         "ScheduledTask" => ["inspect_task", "inspect_executable"],
         "Autorun" or "Startup" => ["inspect_autorun", "inspect_executable"],
+        "Listener" => ["inspect_listener", "inspect_executable"],
         "Event" => ["check_audit_policy", "review_event_log"],
         _ => ["inspect_executable"],
     };

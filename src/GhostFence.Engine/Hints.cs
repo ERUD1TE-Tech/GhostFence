@@ -4,7 +4,7 @@ namespace GhostFence.Engine;
 
 /// <summary>Which sensor a hint wants re-run. One bit per sensor.</summary>
 [Flags]
-public enum Area { None = 0, Process = 1, Service = 2, Task = 4, Autorun = 8, All = 15 }
+public enum Area { None = 0, Process = 1, Service = 2, Task = 4, Autorun = 8, Listener = 16, All = 31 }
 
 /// <summary>An event-log record turned into evidence, an optional re-scan hint, and an optional direct finding.</summary>
 /// <param name="RecordId">The log's own record number (0 = unknown). With the channel (<c>Obs.Source</c>) and <paramref name="Generation"/> it names one record for ever.</param>

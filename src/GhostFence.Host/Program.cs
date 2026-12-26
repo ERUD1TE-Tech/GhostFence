@@ -25,6 +25,10 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
     /// <summary>How soon a change to another person's Run key or Startup folder is noticed in service mode (a cheap fingerprint, no hive handles held).</summary>
     private static readonly TimeSpan PeoplePoll = TimeSpan.FromSeconds(30);
 
+    /// <summary>How often the listening-ports sensor is asked to read (the heartbeat reads it too). The switch in Settings stops both.</summary>
+    private static readonly TimeSpan ListenerPoll = TimeSpan.FromSeconds(30);
+    private volatile bool _listeners = true;
+
     private static (RegistryKey Hive, string Path, bool Subtree, Area Area)[] Watched() =>
     [
         (Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Services", true, Area.Service),
@@ -61,6 +65,7 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
         {
             [Area.Process] = new ProcessSensor(fi), [Area.Service] = new ServiceSensor(fi),
             [Area.Task] = new TaskSensor(fi), [Area.Autorun] = autorun,
+            [Area.Listener] = new ListenerSensor(fi, new NativeListenerSource()),   // runs as SYSTEM here, so owner paths and svchost services resolve (docs/rnd/LISTENERS_DESIGN.md)
         };
         var pipeline = new Pipeline(store, sensors);
         var bus = new HintBus { ProcessGap = TimeSpan.FromSeconds(20), ServiceGap = TimeSpan.FromSeconds(30) };
@@ -81,6 +86,7 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
         using var startupUser = service ? null : new DirectoryWatcher(Environment.GetFolderPath(Environment.SpecialFolder.Startup), false, Area.Autorun, bus.Raise, bus.Report);
         using var people = service ? new PeoplePoller(PeoplePoll, autorun.Fingerprint, bus.Raise, bus.Report) : null;
         using var procs = new ProcessPoller(TimeSpan.FromSeconds(2), bus.Raise);
+        using var ports = new Timer(_ => { if (_listeners) bus.Raise(Area.Listener); }, null, ListenerPoll, ListenerPoll);   // only a hint: the read happens on the loop thread, and not at all when switched off
 
         // Read-only local API. It reports health through the bus: only this loop thread may write to SQLite.
         var config = service ? HostConfig.Load(dir, bus.Report) : HostConfig.None;   // which extra accounts may read status (never decide)
@@ -123,9 +129,11 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
             {
                 var decided = bus.RunCommands(store);   // decisions first: a person is waiting on them
                 events.Current = Settings.Read(store, now);   // feature switches take effect here; a snooze that has ended is noticed here too
+                _listeners = events.Current.On(Settings.ListeningPorts);
+                var areas = Settings.Active(events.Current, batch.Areas);   // switched off: the sensor is not read; what it recorded stays
                 broker.Sweep(inline);                    // abandoned previews get their "expired" row within about a heartbeat
                 // Liveness + memory trend, at least every heartbeat: "service is Running" must not be mistaken for "monitoring".
-                if (batch.Areas != Area.None) cycles++;
+                if (areas != Area.None) cycles++;
                 eventCount += batch.Events.Count;
                 using (var me = Process.GetCurrentProcess())
                     pipeline.Health("host", "ok", $"pid {Environment.ProcessId}, up since {started:u}, working set {Environment.WorkingSet / 1048576} MB, cpu {me.TotalProcessorTime.TotalSeconds:0.0} s, rescans {cycles}, events {eventCount}, hints {bus.HintCounts}, scan {scanMs} ms, incidents {refreshMs} ms", now);
@@ -137,13 +145,16 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
                     pipeline.RecordGap(g.Channel, "bus_overflow", g.FromRecord > 0 ? g.FromRecord : null, g.ToRecord > 0 ? g.ToRecord : null, g.FromTime, g.ToTime, g.Lost, now);
                 pipeline.IngestBatch(batch.Events, batch.Skips, now);   // chunks of 500, each one transaction
                 var cycleStart = sw.ElapsedMilliseconds;
-                if (batch.Areas != Area.None) pipeline.Cycle(batch.Areas, now);
+                var before = store.Revision;
+                if (areas != Area.None) pipeline.Cycle(areas, now);
+                // The 30-second listener read changes nothing a person can see unless a finding moved: then the incident rebuild is skipped.
+                var quietListenerRead = areas == Area.Listener && store.Revision == before;
                 // Adaptive cap on the dominant cost: at least 20 s between process rescans, and 60x the last one's duration on a slow machine.
-                if ((batch.Areas & Area.Process) != 0) bus.ProcessGap = TimeSpan.FromMilliseconds(Math.Max(20_000, 60 * (sw.ElapsedMilliseconds - cycleStart)));
+                if ((areas & Area.Process) != 0) bus.ProcessGap = TimeSpan.FromMilliseconds(Math.Max(20_000, 60 * (sw.ElapsedMilliseconds - cycleStart)));
                 scanMs += sw.ElapsedMilliseconds;
                 maxCycleMs = Math.Max(maxCycleMs, sw.ElapsedMilliseconds);
                 sw.Restart();
-                if (decided > 0 || batch.Events.Count > 0 || batch.Areas != Area.None) Alert(pipeline.Refresh(now));   // a decision never delivers an alert it did not raise (consumeAlerts is the monitor's, not the window's)
+                if (decided > 0 || batch.Events.Count > 0 || (areas != Area.None && !quietListenerRead)) Alert(pipeline.Refresh(now));   // a decision never delivers an alert it did not raise (consumeAlerts is the monitor's, not the window's)
                 refreshMs += sw.ElapsedMilliseconds;
                 failures = 0;
             }

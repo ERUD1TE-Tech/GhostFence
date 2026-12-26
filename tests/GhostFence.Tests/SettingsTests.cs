@@ -40,7 +40,7 @@ public sealed class SettingsTests
         var st = Settings.Read(t.Store, T0);
         Assert.Equal("quiet", st.AlertLevel);
         Assert.True(st.On(Settings.ProcessAudit) && st.On(Settings.EventLogs) && st.On(Settings.MinorEvents));
-        Assert.False(st.On(Settings.ListeningPorts));
+        Assert.True(st.On(Settings.ListeningPorts));
         Assert.Empty(st.Problems);
         Assert.Null(st.SnoozeUntil);
         Assert.Equal("off", st.Digest);
@@ -134,7 +134,7 @@ public sealed class SettingsTests
     }
 
     [Theory]
-    [InlineData("feature.listening_ports", "on")]   // locked: not wired to the monitor yet
+    [InlineData("feature.listening_ports", "maybe")]
     [InlineData("feature.nonsense", "on")]
     [InlineData("alert_level", "loud")]
     [InlineData("feature.event_logs", "yes")]
@@ -143,7 +143,7 @@ public sealed class SettingsTests
     [InlineData("snooze_until", "2020-01-01T00:00:00Z")]              // already over
     [InlineData("snooze_until", "2030-01-01T00:00:00Z")]              // longer than a week
     [InlineData("digest_released", "2026-12-20")]                     // internal
-    public void Locked_unknown_and_invalid_changes_are_refused_and_nothing_is_written(string key, string value)
+    public void Unknown_and_invalid_changes_are_refused_and_nothing_is_written(string key, string value)
     {
         using var t = new TempStore();
         Assert.Throws<DecisionError>(() => Set(t.Store, T0, (key, value)));
@@ -152,15 +152,24 @@ public sealed class SettingsTests
     }
 
     [Fact]
-    public void Switching_listening_ports_off_when_it_is_off_is_not_an_error_and_core_rows_are_locked_in_the_output()
+    public void Listening_ports_is_a_real_switch_that_round_trips_and_core_rows_are_locked_in_the_output()
     {
         using var t = new TempStore();
+        JsonElement Features() => JsonDocument.Parse(IpcApi.Handle(t.Store, """{"v":1,"id":1,"method":"settings.get"}""")).RootElement.GetProperty("result");
+        var f0 = Features().GetProperty("features").EnumerateArray().Single(x => x.GetProperty("key").GetString() == "feature.listening_ports");
+        Assert.Equal("on", f0.GetProperty("state").GetString());   // default on
+        Assert.False(f0.GetProperty("locked").GetBoolean());
         Set(t.Store, T0, ("feature.listening_ports", "off"));
-        var r = JsonDocument.Parse(IpcApi.Handle(t.Store, """{"v":1,"id":1,"method":"settings.get"}""")).RootElement.GetProperty("result");
+        Assert.False(Settings.Read(t.Store, T0).On(Settings.ListeningPorts));
+        Set(t.Store, T0, ("feature.listening_ports", "on"));
+        Assert.True(Settings.Read(t.Store, T0).On(Settings.ListeningPorts));
+        Assert.Equal(["setting feature.listening_ports old=on new=off expires=-", "setting feature.listening_ports old=off new=on expires=-"],
+            t.Store.Rows("SELECT payload FROM audit_ledger WHERE payload LIKE 'setting %' ORDER BY seq").Select(r => (string)r[0]!));   // one ledger line per change
+        Set(t.Store, T0, ("feature.listening_ports", "off"));
+        var r = Features();
         var f = r.GetProperty("features").EnumerateArray().ToDictionary(x => x.GetProperty("key").GetString()!);
         Assert.Equal("off", f["feature.listening_ports"].GetProperty("state").GetString());
-        Assert.True(f["feature.listening_ports"].GetProperty("locked").GetBoolean());
-        Assert.Equal("not available yet", f["feature.listening_ports"].GetProperty("reason").GetString());
+        Assert.False(f["feature.listening_ports"].GetProperty("locked").GetBoolean());
         Assert.False(f["feature.process_audit"].GetProperty("locked").GetBoolean());
         foreach (var core in new[] { "core.registry_run_keys", "core.services", "core.scheduled_tasks", "core.processes" })
         {
@@ -365,12 +374,17 @@ public sealed class SettingsTests
     }
 
     [Fact]
-    public void A_locked_feature_cannot_be_switched_through_the_pipe()
+    public void Switching_listening_ports_off_needs_the_confirm_flow_like_other_protection_and_switching_it_back_on_does_not()
     {
         var (t, api) = Rig(); using var _ = t;
-        var r = Call(api, t.Store, new Person(), "settings.set", new { features = new Dictionary<string, string> { ["feature.listening_ports"] = "on" } });
-        Assert.Equal("locked", Reason(r));
-        Assert.Equal(0, (long)t.Store.Scalar("SELECT COUNT(*) FROM settings")!);
+        object Patch(string v) => new { features = new Dictionary<string, string> { ["feature.listening_ports"] = v } };
+        Assert.Equal("confirm_required", Reason(Call(api, t.Store, new Person(), "settings.set", Patch("off"))));
+        Assert.True(Settings.Read(t.Store, T0).On(Settings.ListeningPorts));
+        var pre = Call(api, t.Store, new Person(), "settings.preview", Patch("off")).GetProperty("result");
+        Assert.True(Call(api, t.Store, new Person(), "settings.set", new { nonce = pre.GetProperty("nonce").GetString(), state_hash = pre.GetProperty("state_hash").GetString() }).GetProperty("ok").GetBoolean());
+        Assert.False(Settings.Read(t.Store, T0).On(Settings.ListeningPorts));
+        Assert.True(Call(api, t.Store, new Person(), "settings.set", Patch("on")).GetProperty("ok").GetBoolean());   // raising protection needs no confirmation
+        Assert.True(Settings.Read(t.Store, T0).On(Settings.ListeningPorts));
     }
 
     // ---- feature seams ----------------------------------------------------------------------------------------------------
@@ -430,7 +444,7 @@ public sealed class SettingsTests
         var stale = await Client(settings, status).GetSettings();
         Assert.Equal(ReadingState.Stale, stale.State);                       // never plain Known
         Assert.Equal("balanced", stale.Value!.AlertLevel);
-        Assert.Equal(5, stale.Value.Features.Count(f => f.Locked));          // the four core rows and listening ports
+        Assert.Equal(4, stale.Value.Features.Count(f => f.Locked));          // the four core rows; every switchable feature, listening ports included, can be changed
         Assert.Equal(1, stale.Value.Schema);
         Assert.Single(stale.Value.History);
 

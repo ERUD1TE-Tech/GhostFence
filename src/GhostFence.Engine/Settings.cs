@@ -34,7 +34,7 @@ public static class Settings
     /// <summary>The default for every key. Existing installs get alert_level=balanced written by migration 14, so only new installs are Quiet.</summary>
     private static readonly Dictionary<string, string> Defaults = new()
     {
-        [AlertLevel] = "quiet", [ProcessAudit] = "on", [EventLogs] = "on", [MinorEvents] = "on", [ListeningPorts] = "off", [LiveLog] = "on", [OnlineCheck] = "off",
+        [AlertLevel] = "quiet", [ProcessAudit] = "on", [EventLogs] = "on", [MinorEvents] = "on", [ListeningPorts] = "on", [LiveLog] = "on", [OnlineCheck] = "off",
         [Snooze] = "", [QuietHours] = "", [Digest] = "off", [DigestReleased] = "",
     };
 
@@ -49,7 +49,7 @@ public static class Settings
         new(ProcessAudit, "Program starts", "Reads Windows' record of every program that starts, so a suspicious launch can be noticed."),
         new(EventLogs, "Windows event logs", "Reads the extra Windows logs (tasks, DNS, PowerShell and others). Sign-in and log-clearing events stay on."),
         new(MinorEvents, "Minor events", "Keeps the weak signals that never alert on their own, so they can be reviewed in Activity."),
-        new(ListeningPorts, "Listening ports", "Watches which programs wait for network connections."),
+        new(ListeningPorts, "Listening ports", "Watches which programs wait for network connections, and tells you when a new one appears."),
         new(LiveLog, "Live findings log", "Appends each new finding, decision and health change to a daily log file as it happens. Names, addresses and secrets are hidden."),
         new(OnlineCheck, "Online file check", "Lets you look up a file's reputation online, only when you press Check reputation. Only the file's SHA-256 fingerprint is sent, never its name, path or contents. Needs a Hybrid Analysis key below."),
     ];
@@ -61,9 +61,6 @@ public static class Settings
         new("core.scheduled_tasks", "Scheduled tasks", "Watches new and changed scheduled tasks."),
         new("core.processes", "Running programs", "Watches the programs that are running."),
     ];
-
-    /// <summary>Why a key cannot be switched, or null. Listening ports are stored but not wired to the monitor yet.</summary>
-    private static string? LockedReason(string key) => key == ListeningPorts ? "not available yet" : null;
 
     /// <summary>The canonical form of <paramref name="value"/> for <paramref name="key"/>, or null when it is not valid.</summary>
     private static string? Normalize(string key, string value, DateTime nowUtc)
@@ -146,6 +143,9 @@ public static class Settings
     public static bool Collects(SettingsState st, EventDef d) =>
         d.Action switch { "process_created" => st.On(ProcessAudit), WinLog.Action => st.On(EventLogs), _ => true };
 
+    /// <summary>Which sensors the Host may read this round: with Listening ports off the listener sensor is not polled at all (what it recorded stays).</summary>
+    public static Area Active(SettingsState st, Area areas) => st.On(ListeningPorts) ? areas : areas & ~Area.Listener;
+
     /// <summary>With minor events off, a weak event that is no finding is not stored. Its hint (rescan) is still honoured by the caller.</summary>
     public static bool Keeps(SettingsState st, EventItem e, Model m) =>
         st.On(MinorEvents) || e.Finding is not null || (m.Cfg.Risk.GetValueOrDefault(e.Obs.Action)?.Weight ?? 0) * 100 >= m.Cfg.MinIncidentRisk;
@@ -166,7 +166,6 @@ public static class Settings
         {
             if (key == DigestReleased || !Defaults.ContainsKey(key)) throw new DecisionError("bad_request", "", $"Unknown setting '{key}'.");
             var v = Normalize(key, raw, now) ?? throw new DecisionError("bad_request", "", $"'{raw}' is not a valid value for {key}.");
-            if (LockedReason(key) is { } why && v != Defaults[key]) throw new DecisionError("refused", "locked", $"{key} cannot be switched: {why}.");
             if (key == Snooze && v != "" && (DateTime.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) <= now || DateTime.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) > now.AddDays(7).AddMinutes(5)))
                 throw new DecisionError("bad_request", "", "A snooze must end within the next 7 days.");
             if (patch.Expected.TryGetValue(key, out var old) && old != cur.Values[key])
@@ -234,7 +233,7 @@ public static class Settings
     public static object Get(Store s, DateTime now)
     {
         var st = Read(s, now);
-        var features = Switchable.Select(f => new { f.Key, f.Label, f.Description, State = st.Values[f.Key], Locked = LockedReason(f.Key) is not null, Reason = LockedReason(f.Key) })
+        var features = Switchable.Select(f => new { f.Key, f.Label, f.Description, State = st.Values[f.Key], Locked = false, Reason = (string?)null })
             .Concat(Core.Select(f => new { f.Key, f.Label, f.Description, State = "on", Locked = true, Reason = (string?)"core protection, always on" }));
         var w = WouldInterrupt7d(s, now);
         return new
