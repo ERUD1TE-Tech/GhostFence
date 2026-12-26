@@ -158,6 +158,12 @@ public sealed class Store : IDisposable
         CREATE TRIGGER rev_settings_i AFTER INSERT ON settings BEGIN UPDATE meta SET value=value+1 WHERE key='revision'; END;
         CREATE TRIGGER rev_settings_u AFTER UPDATE ON settings BEGIN UPDATE meta SET value=value+1 WHERE key='revision'; END;
         """,
+        // v15: the last answer from the optional online file check (docs/rnd/HYBRID_ANALYSIS.md), one row per SHA-256: the last found / no-report answer and when it was checked. (expires_at is no longer used; it holds checked_at.)
+        // Nothing here is a risk input; no key material is ever stored in the database.
+        """
+        CREATE TABLE hybrid_cache (sha256 TEXT PRIMARY KEY, status TEXT NOT NULL, verdict TEXT, threat_score INTEGER, scanner_count INTEGER,
+          last_analysis TEXT, checked_at TEXT NOT NULL, expires_at TEXT NOT NULL) WITHOUT ROWID;
+        """,
     ];
 
     /// <summary>While set (one ingest chunk), every command without its own transaction joins this one, so helpers that take none still commit together.</summary>

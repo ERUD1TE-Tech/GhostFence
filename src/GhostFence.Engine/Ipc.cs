@@ -21,7 +21,7 @@ public static class IpcApi
 {
     public const int Version = 1, MaxList = 200, MaxRequestChars = 64 * 1024, MaxWaitMs = 30_000, PollMs = 1000;
 
-    public static string Handle(Store s, string line, CancellationToken ct = default)
+    public static string Handle(Store s, string line, CancellationToken ct = default, ReportExporter? export = null)
     {
         JsonElement? id = null;
         try
@@ -35,7 +35,7 @@ public static class IpcApi
             if (!root.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String)
                 return Error(id, "bad_request", "'method' is required.");
             var p = root.TryGetProperty("params", out var pe) && pe.ValueKind == JsonValueKind.Object ? pe : default;
-            return JsonSerializer.Serialize(new { v = Version, id, ok = true, result = Dispatch(s, m.GetString()!, p, ct) }, Json.Opts);
+            return JsonSerializer.Serialize(new { v = Version, id, ok = true, result = Dispatch(s, m.GetString()!, p, ct, export) }, Json.Opts);
         }
         catch (JsonException) { return Error(id, "bad_request", "Invalid JSON."); }
         catch (IpcError e) { return Error(id, e.Code, e.Message); }
@@ -148,7 +148,7 @@ public static class IpcApi
     };
 
     /// <summary>S-1-5-18 and friends as a name a person recognises; an unknown account stays as it was recorded.</summary>
-    private static string? AccountName(string? user)
+    internal static string? AccountName(string? user)
     {
         if (user is null || !user.StartsWith("S-1-", StringComparison.Ordinal)) return user;
         try { return new System.Security.Principal.SecurityIdentifier(user).Translate(typeof(System.Security.Principal.NTAccount)).Value; }
@@ -199,14 +199,21 @@ public static class IpcApi
         if (builtIn) lines.Add("Type: built-in Windows task");
         return (string.Join('\n', lines), builtIn);
     }
-    private static object Dispatch(Store s, string method, JsonElement p, CancellationToken ct) => method switch
+    /// <summary>Added to incidents.get in sheet version 1. If a stored value cannot be read, the sheet is null and a client falls back to the narrative: the rest of the answer is never lost.</summary>
+    private static Sheet? SheetOf(Store s, Incident inc)
+    {
+        try { return EvidenceSheet.Build(s, inc); }
+        catch (Exception e) when (e is InvalidCastException or FormatException or ArgumentException) { return null; }
+    }
+
+    private static object Dispatch(Store s, string method, JsonElement p, CancellationToken ct, ReportExporter? export = null) => method switch
     {
         "status" => Status(s),
         "events.wait" => Wait(s, p, ct),
         "incidents.list" => Capped(Incidents.List(s, Flag(p, "all")).Select(Card)),
         "incidents.pending" => Capped(Incidents.Pending(s, Number(p, "after_seq") ?? 0).Select(Card)),
         "incidents.get" => Incidents.Get(s, Text(p, "id") ?? throw new IpcError("bad_request", "'id' is required."))
-            is { } inc ? new { incident = inc, evidence = Model.Default.Evidence(inc.Confidence), why = Narrative.Why(inc), narrative = Narrative.Render(inc) }
+            is { } inc ? new { incident = inc, evidence = Model.Default.Evidence(inc.Confidence), why = Narrative.Why(inc), narrative = Narrative.Render(inc), sheet = SheetOf(s, inc) }
             : throw new IpcError("not_found", "No such incident."),
         "record.list" => RecordList(s, p),
         "seen.list" => SeenList(s, p),
@@ -216,6 +223,10 @@ public static class IpcApi
         "trust.list" => Capped(Trust.List(s, Flag(p, "all"))),
         "ledger.verify" => LedgerVerify(s, p),
         "settings.get" => Settings.Get(s, DateTime.UtcNow),
+        "livelog.status" => (export ?? throw new IpcError("unavailable", "Reports are not available here.")).LiveStatus(s, DateTime.UtcNow),
+        "hybrid.status" => (export ?? throw new IpcError("unavailable", "Reports are not available here.")).HybridStatus(s, DateTime.UtcNow),
+        "hybrid.result" => new { result = HybridService.Stored(s, Text(p, "sha256")) },   // the last stored answer; never a network call
+        "report.export" => (export ?? throw new IpcError("unavailable", "Reports are not available here.")).Export(s, (int)(Number(p, "days") ?? 0), DateTime.UtcNow, ct),
         _ => throw new IpcError("unknown_method", $"Unknown method '{method}'."),
     };
 
@@ -259,7 +270,7 @@ public static class IpcApi
 /// Named-pipe host for <see cref="IpcApi"/>. Restricted (service) = SYSTEM + Administrators only; otherwise the current
 /// user only. Network clients are always denied. Each request uses its own read-only database connection.
 /// </summary>
-public sealed class IpcServer(string dbPath, string pipeName, bool restricted, Action<string, string, string>? report = null, IReadOnlyList<string>? readers = null)
+public sealed class IpcServer(string dbPath, string pipeName, bool restricted, Action<string, string, string>? report = null, IReadOnlyList<string>? readers = null, ReportExporter? export = null)
 {
     public const int MaxClients = 4;
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
@@ -282,7 +293,7 @@ public sealed class IpcServer(string dbPath, string pipeName, bool restricted, A
             catch (IOException) { return; }
             if (line is null) return;
             string reply;
-            using (var ro = new Store(dbPath, readOnly: true)) reply = IpcApi.Handle(ro, line, ct);
+            using (var ro = new Store(dbPath, readOnly: true)) reply = IpcApi.Handle(ro, line, ct, export);
             await writer.WriteLineAsync(reply.AsMemory(), ct);
         }
     }

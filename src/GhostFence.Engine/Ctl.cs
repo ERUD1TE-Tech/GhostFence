@@ -13,7 +13,7 @@ namespace GhostFence.Engine;
 /// The control pipe's requests (docs/DESIGN.md 9m): `ctl.preview`, `ctl.confirm`, `ctl.cancel`, same envelope as the read pipe. This is the only
 /// place a request becomes a <see cref="DecisionBroker"/> call; it takes the caller's identity as an argument, so tests need no pipe.
 /// </summary>
-public sealed class CtlApi(DecisionBroker broker, IWriter writer)
+public sealed class CtlApi(DecisionBroker broker, IWriter writer, HybridService? hybrid = null)
 {
     public const int MaxRequestChars = 16 * 1024;
 
@@ -43,6 +43,9 @@ public sealed class CtlApi(DecisionBroker broker, IWriter writer)
                 "ctl.cancel" => Cancel(who, IpcApi.Text(p, "nonce") ?? ""),
                 "settings.preview" => Wire(broker.Preview(who, DecisionOps.Settings, SettingsTargets(p), reader, writer)),
                 "settings.set" => SettingsSet(who, p, reader),
+                "hybrid.key.set" => HybridKeySet(who, IpcApi.Text(p, "key")),
+                "hybrid.key.clear" => HybridKeyClear(who),
+                "hybrid.lookup" => Hybrid(who).Lookup(reader, writer, IpcApi.Text(p, "sha256")),
                 var other => throw new IpcError("unknown_method", $"Unknown method '{other}'."),
             };
             return JsonSerializer.Serialize(new { v = IpcApi.Version, id, ok = true, result }, Json.Opts);
@@ -51,6 +54,22 @@ public sealed class CtlApi(DecisionBroker broker, IWriter writer)
         catch (IpcError e) { return IpcApi.Error(id, e.Code, e.Message); }
         catch (DecisionError e) { return IpcApi.Error(id, e.Code, e.Message, e.Code == "refused" ? e.Reason : null); }
         catch (Exception) { return IpcApi.Error(id, "internal", "The decision could not be processed."); }   // fail closed: nothing was applied
+    }
+
+    /// <summary>The online file check and its key: administrator only, like every other control call. The key is read once from the request and never echoed, logged or ledgered.</summary>
+    private HybridService Hybrid(IClientIdentity who) =>
+        !who.Elevated ? throw new DecisionError("refused", "not_elevated", "This needs administrator approval.") : hybrid ?? throw new IpcError("unavailable", "The online file check is not available here.");
+
+    private object HybridKeySet(IClientIdentity who, string? key)
+    {
+        Hybrid(who).SetKey(key ?? "", writer);
+        return new { key_saved = true };
+    }
+
+    private object HybridKeyClear(IClientIdentity who)
+    {
+        Hybrid(who).ClearKey(writer);
+        return new { key_saved = false };
     }
 
     private object Cancel(IClientIdentity who, string nonce)

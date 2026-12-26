@@ -1,7 +1,7 @@
 namespace GhostFence.Client;
 
 /// <summary>
-/// What the Now screen says when there is nothing to alert. The exact wording is shown only when GhostFence has loaded the alert list for the
+/// What the Now screen says when there is nothing to alert. The owner's wording is shown only when GhostFence has loaded the alert list for the
 /// current reading, every source reports "ok" and no events were missed in the last day; otherwise the headline stays and the second line says
 /// what is missing. No alert is hidden by this.
 /// </summary>

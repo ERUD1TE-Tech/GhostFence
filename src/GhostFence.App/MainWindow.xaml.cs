@@ -20,7 +20,7 @@ namespace GhostFence.App;
 internal sealed record OpenItem(string Key, string Class, string Category, string Target, string Reasons, string Since, bool Notable);
 internal sealed record Member(string Key, string Category, string Target);
 internal sealed record IncidentBody(List<Member> Members);
-internal sealed record IncidentDetail(IncidentBody Incident, string Narrative);
+internal sealed record IncidentDetail(IncidentBody Incident, string Narrative, SheetInfo? Sheet = null);
 
 /// <summary>A card that a screen reader can see as one named group (a plain Border has no automation peer, so its name would never be read).</summary>
 internal sealed class CardBorder : Border
@@ -73,6 +73,8 @@ public partial class MainWindow : Window
         WatchToggle.Click += (_, _) => { var open = WatchTable.Visibility != Visibility.Visible; WatchTable.Visibility = open ? Visibility.Visible : Visibility.Collapsed; WatchToggle.Content = open ? "Hide details" : "Show details"; Watching(); };
         OlderButton.Click += async (_, _) => await Guarded(LoadOlder);
         ElevateButton.Click += (_, _) => Elevate();
+        UndoButton.Click += async (_, _) => { if (_noteAction is { } act) await act(); };
+        _undoTimer.Tick += (_, _) => { _undoTimer.Stop(); _undo = null; _noteAction = null; Undone.Visibility = Visibility.Collapsed; };   // runs only while the note is showing
         foreach (var (nav, page) in new (RadioButton, UIElement)[] { (NavNow, PageNowHost), (NavReview, PageReview), (NavSeen, PageSeen), (NavRecord, PageRecord), (NavSettings, PageSettings) })
             nav.Checked += (_, _) =>
             {
@@ -418,34 +420,48 @@ public partial class MainWindow : Window
 
     // ---- alerts and review ----------------------------------------------------------------------------------------------------
 
+    /// <summary>What the Details sheet may offer for the online file check; a lookup goes to the Host over the control pipe, which sends only the SHA-256.</summary>
+    private SheetView.Reputation? Reputation() => _hyb is { } h
+        ? new SheetView.Reputation(!h.OnlineCheck ? "off" : h.KeySaved ? "ready" : "nokey", sha => SetClient.HybridLookup(sha, _stop.Token), sha => _client.GetHybridResult(sha, _stop.Token)) : null;
+
     /// <summary>One row per alert, the way a Review row reads: what happened, which program, why, and the question. The backend's narrative opens under Details.</summary>
     private Border Card(AlertCard a, IncidentDetail? d)
     {
         var first = d?.Incident.Members.FirstOrDefault();
-        var more = (d?.Incident.Members.Count ?? 0) - 1;
+        var more = (d?.Incident.Members.Select(m => m.Target).Distinct(StringComparer.OrdinalIgnoreCase).Count() ?? 0) - 1;   // other targets, not other entries for the same one
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 0, 0, 0) };
-        var ask = new Button { Content = "Decide", Margin = new Thickness(0, 0, 8, 0) };   // says what it does; the owner rejected "Was this you?" as a button (2026-12-22)
-        ask.Click += (_, _) => Decide(a.Id, isAlert: true, a.Title);
+        var ack = new Button { Content = "Acknowledge", Margin = new Thickness(0, 0, 8, 0) };   // two buttons on the alert itself, no window first (owner, 2026-12-25)
+        ack.Click += async (_, _) => await Quick(a.Id, "trust", a.Title);
+        var defer = new Button { Content = "Defer", Margin = new Thickness(0, 0, 8, 0) };
+        defer.Click += async (_, _) => await Quick(a.Id, "ack", a.Title);
         var details = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         var open = new Button { Content = "Details" };
         var title = Display.Compact(a.Title, 120);
-        AutomationProperties.SetName(ask, "Decide about alert: " + title);
-        AutomationProperties.SetHelpText(ask, "Choose what GhostFence should do about this alert.");
+        AutomationProperties.SetName(ack, "Acknowledge alert: " + title);
+        AutomationProperties.SetHelpText(ack, "Yes, this was expected. Trusts these exact items; GhostFence tells you again if they change. You can undo it.");
+        AutomationProperties.SetName(defer, "Defer alert: " + title);
+        AutomationProperties.SetHelpText(defer, "Not now. Hides this alert until it gets worse. You can undo it.");
         AutomationProperties.SetName(open, "Details of alert: " + title);
         AutomationProperties.SetHelpText(open, "Shows or hides the explanation under this alert.");
         void Fill(IncidentDetail full)
         {
-            foreach (var line in full.Narrative.Split('\n')) details.Children.Add(Quiet(Display.Detail(line.TrimEnd('\r'), 400)));
+            if (full.Sheet is { } sheet) details.Children.Add(SheetView.Build(this, sheet, Reputation()));
+            else foreach (var line in full.Narrative.Split('\n')) details.Children.Add(Quiet(Display.Detail(line.TrimEnd('\r'), 400)));   // an older monitor sends no sheet
             _expanded.Add(a.Id);
         }
         open.Click += async (_, _) =>
         {
             if (details.Children.Count > 0) { details.Children.Clear(); _expanded.Remove(a.Id); return; }
-            await Guarded(async () => Fill(await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token)));
+            await Guarded(async () =>
+            {
+                _hyb = await _client.GetHybridStatus(_stop.Token) ?? _hyb;   // so the sheet knows whether to offer the online check
+                Fill(await _client.CallAsync<IncidentDetail>("incidents.get", new { id = a.Id }, _stop.Token));
+            });
         };
         if (d is not null && _expanded.Contains(a.Id)) Fill(d);
-        buttons.Children.Add(ask);
+        buttons.Children.Add(ack);
+        buttons.Children.Add(defer);
         buttons.Children.Add(open);
         DockPanel.SetDock(buttons, Dock.Right);
 
@@ -456,11 +472,11 @@ public partial class MainWindow : Window
         head.Children.Add(new TextBlock { Text = title, FontFamily = (FontFamily)FindResource("Display"), FontSize = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         var text = new StackPanel();
         text.Children.Add(head);
-        if (first is not null)
+        if (first is not null && first.Category != "Event")   // an event has no file: its key is a record number, and the title already says what happened
         {
-            var which = new TextBlock { TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0), ToolTip = Display.Detail(first.Target, 400) };
+            var which = new TextBlock { TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0), ToolTip = Display.Detail(first.Target, 32767) };   // the header line is shortened; the tooltip and the Details sheet carry the whole path
             which.Inlines.Add(new Run(Look.Name(first.Target)) { FontWeight = FontWeights.SemiBold });
-            var where = new Run("   " + Look.Middle(Display.Compact(first.Target, 400), 60) + (more > 0 ? $"   +{more} more" : "")) { FontFamily = (FontFamily)FindResource("Mono"), FontSize = 12 };
+            var where = new Run("   " + Display.Compact(first.Target, 44) + (more > 0 ? $"   +{more} more" : "")) { FontFamily = (FontFamily)FindResource("Mono"), FontSize = 12 };
             where.SetResourceReference(TextElement.ForegroundProperty, "Text2");
             which.Inlines.Add(where);
             text.Children.Add(which);
@@ -537,9 +553,9 @@ public partial class MainWindow : Window
         if (!Look.IsEvent(i.Category))   // an event is something that happened, not a file or setting to trust
         {
             var trust = new Button { Content = "Trust" };
-            trust.Click += (_, _) => Decide(i.Key, isAlert: false, i.Target);
+            trust.Click += async (_, _) => await Quick(i.Key, "trust", i.Target, "Trusted");
             AutomationProperties.SetName(trust, "Trust " + subject);
-            AutomationProperties.SetHelpText(trust, "Shows what trusting it means; nothing changes until you confirm.");
+            AutomationProperties.SetHelpText(trust, "Trusts this exact item. GhostFence tells you again if it changes. You can undo it.");
             buttons.Children.Add(trust);
         }
         DockPanel.SetDock(buttons, Dock.Right);
@@ -572,10 +588,72 @@ public partial class MainWindow : Window
         return card;
     }
 
-    private void Decide(string target, bool isAlert, string subject)
+    private readonly DispatcherTimer _undoTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private (string Op, IReadOnlyList<string> Targets)? _undo;
+
+    /// <summary>One click on an alert. Acknowledge trusts the exact items (an event has nothing to trust, so it is hidden until it gets worse); Defer hides it until it gets worse.
+    /// The service still previews, binds the confirm to the state it showed and refuses a window that is not elevated; anything unexpected opens the full decision window, which says why.</summary>
+    private async Task Quick(string target, string op, string subject, string trusted = "Acknowledged")
     {
-        new DecideWindow(_ctl, _client, target, isAlert, subject, Elevate) { Owner = this }.ShowDialog();
-        _ = Guarded(Refresh);
+        try
+        {
+            DecisionPreview p;
+            try { p = await _ctl.PreviewAsync(op, [target], _stop.Token); }
+            catch (ContractException e) when (e.Reason == "nothing_to_do" && op == "trust") { op = "ack"; p = await _ctl.PreviewAsync(op, [target], _stop.Token); }
+            var done = await _ctl.ConfirmAsync(p.Nonce, p.StateHash, _stop.Token);
+            _undo = (done.Undo.Op, done.Undo.Targets);
+            Note((op == "trust" ? trusted + ": " : "Deferred: ") + Display.Compact(subject, 80) + (op == "trust" ? ". GhostFence will tell you again if it changes." : ". It comes back if it gets worse."), "Undo", UndoLast);
+            await Guarded(Refresh);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or TimeoutException or ContractException or UnauthorizedAccessException or UntrustedServerException)
+        {
+            // Nothing was confirmed. No window opens: the reason shows in the note, with the one thing that fixes it.
+            var reason = (e as ContractException)?.Reason;
+            if (e is UnauthorizedAccessException && !Monitor.Elevated) reason = "not_elevated";
+            if (reason == "not_elevated") Note("Nothing was changed. GhostFence only accepts decisions from a window running as administrator.", "Restart as administrator", () => { Elevate(); return Task.CompletedTask; });
+            else Note(reason switch
+            {
+                "drift" => "Nothing was changed. This alert changed while you were looking; look at it again.",
+                "expired" or "unknown_nonce" => "Nothing was changed. That took too long; try again.",
+                _ when e is TimeoutException => "GhostFence did not answer in time. The result is not known; check the list before trying again.",
+                _ when e is ContractException { Code: "refused" or "not_found" } => "Nothing was changed. " + e.Message,
+                _ => "Nothing was changed. GhostFence could not do that right now. Check that it is running.",
+            }, null, null);
+        }
+    }
+
+    private Func<Task>? _noteAction;
+
+    /// <summary>The one-line note above the alerts: what just happened, and at most one button (Undo, or the way to fix a refusal). It goes away by itself.</summary>
+    private void Note(string text, string? button, Func<Task>? action)
+    {
+        UndoText.Text = text;
+        UndoButton.Content = button ?? "";
+        UndoButton.Visibility = button is null ? Visibility.Collapsed : Visibility.Visible;
+        _noteAction = action;
+        Undone.Visibility = Visibility.Visible;
+        _undoTimer.Stop();
+        _undoTimer.Start();
+    }
+
+    private async Task UndoLast()
+    {
+        if (_undo is not var (op, targets)) return;
+        _undo = null;
+        Undone.Visibility = Visibility.Collapsed;
+        _undoTimer.Stop();
+        try
+        {
+            var p = await _ctl.PreviewAsync(op, targets, _stop.Token);
+            await _ctl.ConfirmAsync(p.Nonce, p.StateHash, _stop.Token);
+            await Guarded(Refresh);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or TimeoutException or ContractException or UnauthorizedAccessException or UntrustedServerException)
+        {
+            Note("That could not be undone. Open Activity to put it back.", null, null);
+        }
     }
 
     // ---- record ----------------------------------------------------------------------------------------------------------------

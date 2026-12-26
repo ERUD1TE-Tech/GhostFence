@@ -45,7 +45,7 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("GHOSTFENCE_PIPE") is { Length: > 0 } rp && rp != "ghostfence" && Environment.GetEnvironmentVariable("GHOSTFENCE_THEME") is ("dark" or "light") and var forced) Dark = forced == "dark";
         static Color Hex(string v) => (Color)ColorConverter.ConvertFromString(v);
         void Set(string key, string light, string dark) => Resources[key] = new SolidColorBrush(Hex(Dark ? dark : light));
-        // The window theme: cool near-black, one cyan accent, glass cards over a deep-blue background. It is a dark
+        // The "Project ARIES" template (docs/ux/tokens.md): cool near-black, one cyan accent, glass cards over a deep-blue background. It is a dark
         // theme; the light set below keeps the same hues so the window stays usable when Windows is light, but it was not designed or reviewed.
         Set("Bg", "#EEF2F6", "#0B0E12");
         Set("Rail", "#E2E8EF", "#0D1014");          // opaque on purpose: the title bar takes this colour

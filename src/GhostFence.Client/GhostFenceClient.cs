@@ -147,6 +147,47 @@ public sealed class GhostFenceClient(Func<CancellationToken, Task<Stream>> conne
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Failed(e, last); }
     }
 
+    /// <summary>Asks the monitor to write a redacted findings report for the last 1, 7 or 30 days. Known = the files exist in the returned folder; a refusal is Unavailable with Reason "export:&lt;code&gt;" (busy, timeout, write_failed, bad_request, unavailable).</summary>
+    public async Task<Reading<ExportResult>> ExportReport(int days, CancellationToken ct)
+    {
+        try { return Reading<ExportResult>.Known(await CallAsync<ExportResult>("report.export", new { days }, ct, 30_000), DateTime.UtcNow); }
+        catch (ContractException c) { return Reading<ExportResult>.Unknown().Lost("export:" + c.Code); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Failed<ExportResult>(e); }
+    }
+
+    /// <summary>Where today's live log file is and when it last grew. Null from a monitor that does not have it.</summary>
+    public async Task<LiveLogInfo?> GetLiveLog(CancellationToken ct)
+    {
+        try { return await CallAsync<LiveLogInfo>("livelog.status", null, ct); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>Switch and key state from the read pipe (never the key).</summary>
+    public async Task<HybridStatusInfo?> GetHybridStatus(CancellationToken ct)
+    {
+        try { return await CallAsync<HybridStatusInfo>("hybrid.status", null, ct); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>The last stored answer for a hash, from the read pipe: no network call anywhere. Null when there is none.</summary>
+    public async Task<HybridResultInfo?> GetHybridResult(string sha256, CancellationToken ct)
+    {
+        try { return (await CallAsync<HybridStored>("hybrid.result", new { sha256 }, ct)).Result; }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>Control pipe client. The key is sent once and not kept; a refusal is Unavailable with Reason "refused:&lt;why&gt;".</summary>
+    public Task<Reading<HybridKeyState>> SetHybridKey(string key, CancellationToken ct = default) => WriteAsync<HybridKeyState>("hybrid.key.set", new { key }, null, ct);
+    public Task<Reading<HybridKeyState>> ClearHybridKey(CancellationToken ct = default) => WriteAsync<HybridKeyState>("hybrid.key.clear", new { }, null, ct);
+
+    /// <summary>Control pipe client. Only the SHA-256 is sent. Known = the Host answered (look at Status); refusals: "refused:off", "refused:no_key", "refused:not_elevated".</summary>
+    public async Task<Reading<HybridResultInfo>> HybridLookup(string sha256, CancellationToken ct = default)
+    {
+        try { return Reading<HybridResultInfo>.Known(await CallAsync<HybridResultInfo>("hybrid.lookup", new { sha256 }, ct, 30_000), DateTime.UtcNow); }
+        catch (ContractException c) when (c.Code == "refused") { return Reading<HybridResultInfo>.Unknown().Lost("refused:" + (c.Reason ?? "unknown")); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Failed<HybridResultInfo>(e); }
+    }
+
     public Task<WaitResult> WaitAsync(long since, int timeoutMs, CancellationToken ct) =>
         CallAsync<WaitResult>("events.wait", new { since, timeout_ms = timeoutMs }, ct, timeoutMs + 5_000);
 

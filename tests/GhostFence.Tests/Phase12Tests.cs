@@ -347,7 +347,7 @@ public sealed class ClientTests
 
         var status = await c.StatusAsync(null, Ct());
         Assert.Equal((ReadingState.Stale, Why.NoReport), (status.State, status.Reason));    // no monitor row yet: never "known"
-        Assert.Equal(14, status.Value!.Schema);
+        Assert.Equal(15, status.Value!.Schema);
         Assert.Equal(1, status.Value.AlertSeq);
         Assert.Equal(1, status.Value.OpenIncidents);
         Assert.Equal(Correlator.SensorNames.Count(), status.Value.Coverage.Count);

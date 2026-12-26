@@ -71,8 +71,7 @@ internal static partial class Look
         return Icons[path] = image;
     }
 
-    public static bool IsLocalFile(string path) =>
-        path.Length > 3 && path[1] == ':' && path[2] == '\\' && new DriveInfo(path[..1]).DriveType is DriveType.Fixed or DriveType.Removable && File.Exists(path);
+    public static bool IsLocalFile(string path) => GhostFence.Client.LocalFile.IsOnLocalDrive(path);
 
     /// <summary>The file's name from a path or an entity key like <c>exe:c:\x\y.exe</c>.</summary>
     public static string Name(string pathOrKey)

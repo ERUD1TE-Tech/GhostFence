@@ -83,12 +83,12 @@ public sealed class TrustLibraryTests
         var path = Path.Combine(Path.GetTempPath(), $"gf-{Guid.NewGuid():N}.db");
         using (var s = new Store(path))
         {
-            s.Exec("ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TABLE settings; PRAGMA user_version=12;");
+            s.Exec("ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TABLE settings; DROP TABLE hybrid_cache; PRAGMA user_version=12;");
             s.Exec("INSERT INTO trust_decisions(key,fingerprint,summary,created_at) VALUES('svc:a','fp','s','t')");
         }
         SqliteConnection.ClearAllPools();
         using var t = new TempStore(path);
-        Assert.Equal(14, t.Store.SchemaVersion);
+        Assert.Equal(15, t.Store.SchemaVersion);
         Assert.Null(t.Store.Scalar("SELECT expires_at FROM trust_decisions") as string);
         var row = Assert.Single(Trust.List(t.Store));
         Assert.Equal("active", row.Status(DateTime.UtcNow));

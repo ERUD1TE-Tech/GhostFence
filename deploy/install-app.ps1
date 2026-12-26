@@ -43,7 +43,13 @@ if ($code -or (Get-Service GhostFence -ErrorAction SilentlyContinue).Status -ne 
 $shell = New-Object -ComObject WScript.Shell
 foreach ($l in $links) {
     $s = $shell.CreateShortcut($l)
-    $s.TargetPath = Join-Path $dir 'GhostFence.App.exe'
+    # The on-demand task opens the app with administrator rights and no prompt; without it (older install) the shortcut opens the program directly.
+    if (Get-ScheduledTask -TaskName 'GhostFence App (open)' -ErrorAction SilentlyContinue) {
+        $s.TargetPath = Join-Path $env:SystemRoot 'System32\schtasks.exe'
+        $s.Arguments = '/run /tn "GhostFence App (open)"'
+        $s.WindowStyle = 7
+    }
+    else { $s.TargetPath = Join-Path $dir 'GhostFence.App.exe' }
     $s.WorkingDirectory = $dir
     $s.IconLocation = (Join-Path $dir 'GhostFence.App.exe') + ',0'
     $s.Description = 'GhostFence'

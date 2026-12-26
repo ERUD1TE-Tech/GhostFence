@@ -62,8 +62,30 @@ if ($PSCmdlet.ShouldProcess($InstallDir, 'Copy program files')) {
 }
 # The service binary runs as SYSTEM, so only SYSTEM and Administrators may modify it (Users: read/execute only).
 # Start the app (in the tray, no window) when anyone signs in: a machine-wide Run entry, so every profile gets it. The service itself already starts at boot.
-if ($PSCmdlet.ShouldProcess('HKLM Run', 'Start the GhostFence app at sign-in for all users')) {
-    Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'GhostFence' -Value ('"{0}" --background' -f (Join-Path $InstallDir 'GhostFence.App.exe'))
+$appExe = Join-Path $InstallDir 'GhostFence.App.exe'
+if ($PSCmdlet.ShouldProcess('Task Scheduler', 'Start the GhostFence app at sign-in with administrator rights (no prompt), and an on-demand copy for shortcuts')) {
+    # The app only gets decisions through when it runs as administrator. A task set to run with highest privileges opens it that way with no
+    # prompt each time. The program is in the admin-only install folder, so the task cannot be pointed at something else by a standard user.
+    # For a standard user the same task simply runs with that user's normal rights.
+    $registered = $false
+    try {
+        $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName 'GhostFence App' -Force -Principal $principal -Settings $settings -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
+            -Action (New-ScheduledTaskAction -Execute $appExe -Argument '--background' -WorkingDirectory $InstallDir) | Out-Null
+        Register-ScheduledTask -TaskName 'GhostFence App (open)' -Force -Principal $principal -Settings $settings `
+            -Action (New-ScheduledTaskAction -Execute $appExe -WorkingDirectory $InstallDir) | Out-Null
+        # A standard-token process may not start an administrator-registered task by default. Let signed-in users start this one (read and execute only);
+        # all it does is open the GhostFence window, with no arguments, from the admin-only install folder.
+        $sch = New-Object -ComObject Schedule.Service
+        $sch.Connect()
+        $sch.GetFolder('\').GetTask('GhostFence App (open)').SetSecurityDescriptor('D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)', 0)
+        $registered = $true
+    }
+    catch { Write-Warning "Could not register the sign-in tasks ($($_.Exception.Message)). The ordinary sign-in entry stays; decisions then need 'Restart as administrator'." }
+    $runKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+    if ($registered) { Remove-ItemProperty -Path $runKey -Name 'GhostFence' -ErrorAction SilentlyContinue }   # one start path only: two would race for the single window
+    else { Set-ItemProperty -Path $runKey -Name 'GhostFence' -Value ('"{0}" --background' -f $appExe) }
 }
 
 if ($PSCmdlet.ShouldProcess($name, $(if ($upgrade) { 'Reconfigure the service' } else { 'Create the service' }))) {

@@ -108,6 +108,14 @@
                     <StackPanel x:Name="SettingsBody" />
                 </StackPanel>
             </ScrollViewer>
+
+            <!-- What a one-click decision just did, on any page: one line, one button (Undo, or the way to fix a refusal); it goes away by itself. -->
+            <Border x:Name="Undone" Style="{StaticResource Card}" Visibility="Collapsed" Background="{DynamicResource Bg}" Padding="16,10" Margin="36,0,36,76" MaxWidth="900" VerticalAlignment="Bottom">
+                <DockPanel>
+                    <Button x:Name="UndoButton" DockPanel.Dock="Right" Content="Undo" Margin="12,0,0,0" AutomationProperties.HelpText="Puts it back the way it was." />
+                    <TextBlock x:Name="UndoText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+            </Border>
         </Grid>
     </Grid>
     </Grid>

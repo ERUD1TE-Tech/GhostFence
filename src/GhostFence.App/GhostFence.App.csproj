@@ -22,7 +22,7 @@
     <Using Remove="System.Drawing" />
     <Resource Include="ghostfence.ico" />
     <Resource Include="emblem.png" />
-    <!-- The window's theme (dark theme): the background and its two fonts; see Fonts\NOTICE.txt. -->
+    <!-- The window's theme (the owner's "Project ARIES" template): the background and its two fonts; see Fonts\NOTICE.txt. -->
     <Resource Include="wallpaper.jpg" />
   </ItemGroup>
 

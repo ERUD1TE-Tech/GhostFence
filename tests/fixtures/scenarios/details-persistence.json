@@ -1,0 +1,241 @@
+{
+ "steps": [
+  {
+   "at_ms": 0,
+   "results": {
+    "status": {
+     "protocol": 1,
+     "schema": 8,
+     "revision": 11,
+     "alert_seq": 1,
+     "now": "2026-12-20T17:41:13.3605784Z",
+     "monitor": {
+      "state": "running",
+      "updated_at": "2026-12-20T17:41:11.4559047Z",
+      "age_seconds": 3
+     },
+     "open_incidents": 1,
+     "notable_findings": 1,
+     "review_items": 0,
+     "coverage": [
+      {
+       "sensor": "sensor:process",
+       "state": "ok",
+       "items": 100,
+       "hidden": 0,
+       "uninspected": 0,
+       "updated_at": "2026-12-20T17:41:07.4712692Z",
+       "age_seconds": 5
+      },
+      {
+       "sensor": "sensor:service",
+       "state": "ok",
+       "items": 100,
+       "hidden": 0,
+       "uninspected": 0,
+       "updated_at": "2026-12-20T17:41:07.4712692Z",
+       "age_seconds": 5
+      },
+      {
+       "sensor": "sensor:task",
+       "state": "ok",
+       "items": 100,
+       "hidden": 0,
+       "uninspected": 0,
+       "updated_at": "2026-12-20T17:41:07.4712692Z",
+       "age_seconds": 5
+      },
+      {
+       "sensor": "sensor:autorun",
+       "state": "ok",
+       "items": 100,
+       "hidden": 0,
+       "uninspected": 0,
+       "updated_at": "2026-12-20T17:41:07.4712692Z",
+       "age_seconds": 5
+      }
+     ],
+     "diag": {
+      "errors": 0,
+      "last_error_at": null
+     },
+     "health": []
+    },
+    "incidents.list": {
+     "items": [
+      {
+       "id": "I-B7D20E5A41",
+       "severity": "High",
+       "risk": 63,
+       "confidence": 0.6,
+       "evidence": "partial",
+       "why": "It has no valid digital signature, so its publisher cannot be checked.",
+       "title": "A new program was set to start at sign-in",
+       "status": "open",
+       "first_seen": "2026-12-20T17:41:45.4445061Z",
+       "last_seen": "2026-12-20T17:44:10.2210000Z",
+       "members": 2,
+       "alert_seq": 1,
+       "alerted_at": "2026-12-20T17:41:45.4445062Z",
+       "partial_coverage": false
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    },
+    "incidents.pending": {
+     "items": [
+      {
+       "id": "I-B7D20E5A41",
+       "severity": "High",
+       "risk": 63,
+       "confidence": 0.6,
+       "evidence": "partial",
+       "why": "It has no valid digital signature, so its publisher cannot be checked.",
+       "title": "A new program was set to start at sign-in",
+       "status": "open",
+       "first_seen": "2026-12-20T17:41:45.4445061Z",
+       "last_seen": "2026-12-20T17:44:10.2210000Z",
+       "members": 2,
+       "alert_seq": 1,
+       "alerted_at": "2026-12-20T17:41:45.4445062Z",
+       "partial_coverage": false
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    },
+    "incidents.get": {
+     "incident": {
+      "id": "I-B7D20E5A41",
+      "severity": "High",
+      "risk": 63,
+      "confidence": 0.6,
+      "title": "A new program was set to start at sign-in",
+      "members": [
+       {
+        "key": "exe:c:\\users\\alex\\appdata\\roaming\\notion helper\\nhelper.exe",
+        "kind": "finding",
+        "category": "Executable",
+        "label": "NewUnsigned",
+        "target": "C:\\Users\\Alex\\AppData\\Roaming\\Notion Helper\\nhelper.exe",
+        "time": "2026-12-20T17:41:45.4445061Z",
+        "factors": [],
+        "reducers": [],
+        "sig_status": "Unsigned"
+       },
+       {
+        "key": "run:hkcu\\software\\microsoft\\windows\\currentversion\\run\\notionhelper",
+        "kind": "finding",
+        "category": "Autorun",
+        "label": "NewUnsigned",
+        "target": "C:\\Users\\Alex\\AppData\\Roaming\\Notion Helper\\nhelper.exe",
+        "time": "2026-12-20T17:41:45.4445061Z",
+        "factors": [],
+        "reducers": [],
+        "sig_status": "Unsigned"
+       }
+      ]
+     },
+     "evidence": "partial",
+     "why": "It has no valid digital signature, so its publisher cannot be checked.",
+     "narrative": "A new program was set to start at sign-in",
+     "sheet": {
+      "version": 1,
+      "omitted": 0,
+      "items": [
+       {
+        "title": "nhelper.exe",
+        "path": "C:\\Users\\Alex\\AppData\\Roaming\\Notion Helper\\nhelper.exe",
+        "instances": 2,
+        "rows": [
+         {
+          "label": "SHA-256",
+          "value": "9f2c4be17a03d5e86c1b7f40a2d93e5578b6c0e1f4a29d3b85c7e60a1d4f8b32",
+          "format": "hash"
+         },
+         {
+          "label": "Signature",
+          "value": "Not signed",
+          "format": "text"
+         },
+         {
+          "label": "First seen",
+          "value": "2026-12-20T17:41:45.4445061Z",
+          "format": "time"
+         },
+         {
+          "label": "Last seen",
+          "value": "2026-12-20T17:44:10.2210000Z",
+          "format": "time"
+         },
+         {
+          "label": "Run key",
+          "value": "hkcu\\software\\microsoft\\windows\\currentversion\\run\\notionhelper",
+          "format": "mono"
+         },
+         {
+          "label": "Starts with",
+          "value": "\"C:\\Users\\Alex\\AppData\\Roaming\\Notion Helper\\nhelper.exe\" --background --token ***",
+          "format": "mono"
+         },
+         {
+          "label": "User",
+          "value": "DESKTOP-4K2\\Alex",
+          "format": "text"
+         },
+         {
+          "label": "Folder",
+          "value": "A folder that ordinary programs can write to",
+          "format": "text"
+         }
+        ]
+       }
+      ],
+      "drivers": [
+       "It has no valid digital signature, so its publisher cannot be checked.",
+       "It lives in a folder that ordinary users and programs can write to.",
+       "It is set to start again on its own after a restart or sign-in.",
+       "It was not there when GhostFence first looked at this computer."
+      ],
+      "relief": [],
+      "verdict": "High, partial evidence",
+      "reference": "Risk 63/100 · I-B7D20E5A41",
+      "checks": [
+       "Open the Run key in Registry Editor and read what it launches.",
+       "Check where the file came from and who made it.",
+       "Compare its SHA-256 with the one the maker publishes.",
+       "Look at what else starts from that folder."
+      ],
+      "note": null
+     }
+    },
+    "findings.open": {
+     "items": [],
+     "total": 0,
+     "truncated": false
+    },
+    "health": [],
+    "record.list": {
+     "items": [],
+     "truncated": false
+    },
+    "ledger.verify": {
+     "intact": true,
+     "broken_at": null
+    },
+    "trust.list": {
+     "items": [],
+     "total": 0,
+     "truncated": false
+    },
+    "actions.list": {
+     "items": [],
+     "total": 0,
+     "truncated": false
+    }
+   }
+  }
+ ],
+ "name": "details-persistence"
+}

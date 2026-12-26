@@ -28,12 +28,13 @@ public static class Settings
 {
     public const string AlertLevel = "alert_level", Snooze = "snooze_until", QuietHours = "quiet_hours", Digest = "digest",
         ProcessAudit = "feature.process_audit", EventLogs = "feature.event_logs", MinorEvents = "feature.minor_events", ListeningPorts = "feature.listening_ports",
+        LiveLog = "feature.live_log", OnlineCheck = "feature.online_check",
         DigestReleased = "digest_released";   // internal: the local day the daily digest last released held alerts
 
     /// <summary>The default for every key. Existing installs get alert_level=balanced written by migration 14, so only new installs are Quiet.</summary>
     private static readonly Dictionary<string, string> Defaults = new()
     {
-        [AlertLevel] = "quiet", [ProcessAudit] = "on", [EventLogs] = "on", [MinorEvents] = "on", [ListeningPorts] = "off",
+        [AlertLevel] = "quiet", [ProcessAudit] = "on", [EventLogs] = "on", [MinorEvents] = "on", [ListeningPorts] = "off", [LiveLog] = "on", [OnlineCheck] = "off",
         [Snooze] = "", [QuietHours] = "", [Digest] = "off", [DigestReleased] = "",
     };
 
@@ -49,6 +50,8 @@ public static class Settings
         new(EventLogs, "Windows event logs", "Reads the extra Windows logs (tasks, DNS, PowerShell and others). Sign-in and log-clearing events stay on."),
         new(MinorEvents, "Minor events", "Keeps the weak signals that never alert on their own, so they can be reviewed in Activity."),
         new(ListeningPorts, "Listening ports", "Watches which programs wait for network connections."),
+        new(LiveLog, "Live findings log", "Appends each new finding, decision and health change to a daily log file as it happens. Names, addresses and secrets are hidden."),
+        new(OnlineCheck, "Online file check", "Lets you look up a file's reputation online, only when you press Check reputation. Only the file's SHA-256 fingerprint is sent, never its name, path or contents. Needs a Hybrid Analysis key below."),
     ];
 
     private static readonly Feature[] Core =
@@ -68,7 +71,7 @@ public static class Settings
         switch (key)
         {
             case AlertLevel: return Levels.Contains(value) ? value : null;
-            case ProcessAudit or EventLogs or MinorEvents or ListeningPorts: return value is "on" or "off" ? value : null;
+            case ProcessAudit or EventLogs or MinorEvents or ListeningPorts or LiveLog or OnlineCheck: return value is "on" or "off" ? value : null;
             case QuietHours: return value == "" || (Range.IsMatch(value) && value[..5] != value[6..]) ? value : null;
             case Digest: return value == "off" || Hhmm.IsMatch(value) ? value : null;
             case Snooze:
@@ -178,7 +181,7 @@ public static class Settings
     {
         AlertLevel => Array.IndexOf(Levels, c.Value) < Array.IndexOf(Levels, cur.AlertLevel),
         Snooze => c.Value != "",
-        ProcessAudit or EventLogs or MinorEvents or ListeningPorts => c.Value == "off",
+        ProcessAudit or EventLogs or MinorEvents or ListeningPorts or LiveLog => c.Value == "off",
         _ => false,
     });
 

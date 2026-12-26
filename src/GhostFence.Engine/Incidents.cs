@@ -123,7 +123,7 @@ internal static class Correlator
         _ => ["inspect_executable"],
     };
 
-    private static readonly HashSet<string> IdentityEvents = ["remote_logon", "remote_logon_internet", "network_logon_internet", "network_logon_lan", "reconnect_logon", "reconnect_logon_internet", "failed_logon",
+    internal static readonly HashSet<string> IdentityEvents = ["remote_logon", "remote_logon_internet", "network_logon_internet", "network_logon_lan", "reconnect_logon", "reconnect_logon_internet", "failed_logon",
         "logon_guessing", "logon_after_failures", "explicit_credentials", "account_created", "account_enabled", "account_disabled", "account_deleted", "password_reset", "group_member_added",
         "admin_group_member_added", "account_lockout", "time_changed"];
 
@@ -283,8 +283,6 @@ public static class Incidents
 /// <summary>Deterministic text over stored factors and rule wording. No model, no guessing.</summary>
 public static class Narrative
 {
-    private static readonly string[] BaselineFactors = ["new_entity", "signer_changed", "signature_lost", "hash_changed", "command_changed", "path_changed"];
-
     public static string Render(Incident i, Model? model = null)
     {
         var m = model ?? Model.Default;
@@ -293,24 +291,18 @@ public static class Narrative
         sb.AppendLine($"{i.Severity} - risk {i.Risk:0}/100, confidence {i.Confidence:P0} (a heuristic about the evidence, not a probability)   [{i.Id}]");
         sb.AppendLine().AppendLine("What happened");
         var told = new HashSet<string>();
-        foreach (var x in i.Members)
+        static string When(string iso) => DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
+            ? t.ToLocalTime().ToString("d MMM yyyy, HH:mm") : iso;   // local time, never a raw ISO stamp
+        // Several members can name the same target (a program and the entry that starts it): one line each target, with every kind it was seen as.
+        foreach (var g in i.Members.Where(x => x.Kind != "event").GroupBy(x => x.Target, StringComparer.OrdinalIgnoreCase))
+            sb.AppendLine($"  - {g.Key} ({string.Join(", ", g.Select(x => x.Category).Distinct())}, {string.Join(", ", g.Select(x => x.Label).Distinct())}) ({When(g.Min(x => x.Time)!)})");
+        foreach (var x in i.Members.Where(x => x.Kind == "event"))
         {
-            var when = DateTime.TryParse(x.Time, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
-                ? t.ToLocalTime().ToString("d MMM yyyy, HH:mm") : x.Time;   // local time, never a raw ISO stamp
-            if (x.Kind == "event") told.Add(Cap(m.Text(x.Label)));
-            sb.AppendLine(x.Kind == "event"   // an event says what happened in words, never as a raw code
-                ? $"  - {Cap(m.Text(x.Label))}{(x.Target.StartsWith("event:", StringComparison.Ordinal) ? "" : $" ({x.Target})")} ({when})"
-                : $"  - {x.Target} ({x.Category}, {x.Label}) ({when})");
-        }
-        sb.AppendLine().AppendLine("Why it matters");
+            told.Add(Cap(m.Text(x.Label)));
+            sb.AppendLine($"  - {Cap(m.Text(x.Label))}{(x.Target.StartsWith("event:", StringComparison.Ordinal) ? "" : $" ({x.Target})")} ({When(x.Time)})");   // an event says what happened in words, never as a raw code
+        }        sb.AppendLine().AppendLine("Why it matters");
         foreach (var f in i.Factors.Where(f => !told.Contains(Cap(m.Text(f))))) sb.AppendLine($"  - {Cap(m.Text(f))}");   // not the same sentence twice
         foreach (var e in i.Explanations) sb.AppendLine($"  {e}");
-        var unusual = i.Factors.Where(BaselineFactors.Contains).ToList();
-        if (unusual.Count > 0)
-        {
-            sb.AppendLine().AppendLine("Why it is unusual on this computer");
-            foreach (var f in unusual) sb.AppendLine($"  - {Cap(m.Text(f))}");
-        }
         if (i.Reducers.Count > 0)
         {
             sb.AppendLine().AppendLine("Reasons for less concern");

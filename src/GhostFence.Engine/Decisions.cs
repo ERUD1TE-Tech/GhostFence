@@ -193,7 +193,7 @@ internal static class DecisionPlans
 /// </summary>
 public sealed class DecisionBroker(Func<long> clockMs, string mode = "service", Func<byte[]>? random = null)
 {
-    public const int NonceLifetimeMs = 60_000, PreviewsPerMinute = 10, OutstandingPerSid = 4, RefusalRowsPerMinute = 6;
+    public const int NonceLifetimeMs = 60_000, PreviewsPerMinute = 60, OutstandingPerSid = 4, RefusalRowsPerMinute = 6;
 
     private enum NonceState { Issued, Committing }
 

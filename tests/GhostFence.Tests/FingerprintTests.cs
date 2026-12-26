@@ -255,14 +255,14 @@ public class FingerprintTests
         var path = Path.Combine(Path.GetTempPath(), $"gf-{Guid.NewGuid():N}.db");
         using (var s = new Store(path))
         {
-            s.Exec("ALTER TABLE baseline_state DROP COLUMN fp_version; ALTER TABLE findings DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TABLE settings; PRAGMA user_version=11;");
+            s.Exec("ALTER TABLE baseline_state DROP COLUMN fp_version; ALTER TABLE findings DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TABLE settings; DROP TABLE hybrid_cache; PRAGMA user_version=11;");
             s.Exec("INSERT INTO baseline_state(key,category,baselined_at,fingerprint) VALUES('svc:a','Service','t','fp')");
             s.Exec("INSERT INTO trust_decisions(key,fingerprint,summary,created_at) VALUES('svc:a','fp','s','t')");
             s.Exec("INSERT INTO findings(key,category,class,notable,fingerprint,reasons,first_seen,last_seen,status) VALUES('svc:a','Service','NewSigned',1,'fp','','t','t','open')");
         }
         SqliteConnection.ClearAllPools();
         using var t = new TempStore(path);
-        Assert.Equal(14, t.Store.SchemaVersion);
+        Assert.Equal(15, t.Store.SchemaVersion);
         foreach (var table in new[] { "baseline_state", "findings", "trust_decisions" })
             Assert.Equal(1L, t.Store.Scalar($"SELECT fp_version FROM {table}"));
     }

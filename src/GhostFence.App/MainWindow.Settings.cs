@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -26,6 +27,10 @@ public partial class MainWindow
     private bool _sNeedsAdmin, _sBusy, _sLoading;
     private TextBlock? _snoozeLeft;           // the only text that changes by itself: updated in place, never by redrawing the page
     private GhostFenceClient? _setClient;
+    private int _exDays = 7;                  // Export for analysis: the chosen range, the sentence about the last try, and whether one is running
+    private string? _exNote;
+    private bool _exBusy;
+    private LiveLogInfo? _liveLog;            // where today's live log is; asked for whenever the settings are read
 
     /// <summary>Changes go to the control pipe, which only an elevated or service-backed caller may use. A rehearsal has one pipe, the replay server's.</summary>
     private GhostFenceClient SetClient => _setClient ??= Rehearsal ? _client : new GhostFenceClient(Environment.GetEnvironmentVariable("GHOSTFENCE_CTL_PIPE") ?? "ghostfence-ctl", requireImage: true);
@@ -40,6 +45,7 @@ public partial class MainWindow
         _sRead = r;
         if (r.Value is not null) _settings = r.Value;   // when the monitor cannot be reached the last reading stays visible, but nothing on it can be changed
         _sState = r.State == ReadingState.Known ? SState.Ready : r.Reason is Why.Version or Why.Protocol ? SState.Unsupported : SState.Unreachable;
+        if (r.State == ReadingState.Known) { _liveLog = await _client.GetLiveLog(_stop.Token) ?? _liveLog; _hyb = await _client.GetHybridStatus(_stop.Token) ?? _hyb; }
         return r.State == ReadingState.Known;
     }
 
@@ -77,7 +83,7 @@ public partial class MainWindow
                 }
                 else { await Failed(pre.Reason, pre.State); RenderSettings(true); return; }
             }
-            if (r.State == ReadingState.Known) { (_settings, _sRead, _sNote) = (r.Value, r, "Saved."); }
+            if (r.State == ReadingState.Known) { (_settings, _sRead, _sNote) = (r.Value, r, "Saved."); _liveLog = await _client.GetLiveLog(_stop.Token) ?? _liveLog; }
             else await Failed(r.Reason, r.State);
             RenderSettings(true);
         }
@@ -187,7 +193,7 @@ public partial class MainWindow
 
     private void RenderSettings(bool force = false)
     {
-        var sig = $"{_sState}|{_sNote}|{_sNeedsAdmin}|{(_settings is null ? "" : JsonSerializer.Serialize(_settings))}";
+        var sig = $"{_sState}|{_sNote}|{_sNeedsAdmin}|{_hyb?.KeySaved}|{_keyNote}|{_keyBusy}|{_exDays}|{_exNote}|{_exBusy}|{(_liveLog is null ? "" : JsonSerializer.Serialize(_liveLog))}|{(_settings is null ? "" : JsonSerializer.Serialize(_settings))}";
         if (sig == _sSig && !force) return;   // same data, same words: leave the page, its focus and its scroll position alone
         _sSig = sig;
         var focused = SettingsBody.IsKeyboardFocusWithin && Keyboard.FocusedElement is FrameworkElement { Tag: string t } ? t : null;
@@ -201,6 +207,8 @@ public partial class MainWindow
             Watches(s, live);
             Pause(s, live);
             Digest(s, live);
+            HybridKeySection(live);
+            Export(live);
             Recent(s, live);
         }
         if (focused is not null)
@@ -486,6 +494,145 @@ public partial class MainWindow
             rows.Children.Add(row);
         }
         SettingsBody.Children.Add(Panel(rows));
+    }
+
+    // 4a. Online file check: the Hybrid Analysis key. It goes to the monitor once, over the control pipe, and is never shown again; only "Key saved" or "No key" is.
+
+    private HybridStatusInfo? _hyb;
+    private string? _keyNote;
+    private bool _keyBusy;
+
+    private void HybridKeySection(bool live)
+    {
+        SettingsBody.Children.Add(Section("Online file check", "Look up a file's reputation on Hybrid Analysis when you press Check reputation in an alert's Details. Only the file's SHA-256 fingerprint is sent, never its name, location or contents. Switch it on under \"What GhostFence watches\"."));
+        var rows = new StackPanel();
+        var saved = _hyb?.KeySaved == true;
+        rows.Children.Add(new TextBlock { Text = _hyb is null ? "Key state unknown" : saved ? "Key saved" : "No key", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 6), Focusable = true });
+        var box = new PasswordBox { MaxLength = 200, Width = 340, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 6, 8, 6), Tag = "hybrid-key", IsEnabled = live && !_keyBusy, Margin = new Thickness(0, 0, 0, 8) };
+        AutomationProperties.SetName(box, "Hybrid Analysis API key");
+        AutomationProperties.SetHelpText(box, "Paste your key, then choose Save key. It is stored encrypted on this computer and is never shown again.");
+        rows.Children.Add(box);
+        var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        bar.Children.Add(Btn(saved ? "Replace key" : "Save key", saved ? "Replace the Hybrid Analysis key" : "Save the Hybrid Analysis key", "Stores the pasted key encrypted on this computer.", "hybrid-save", () => _ = SaveKey(box), primary: true, enabled: live && !_keyBusy));
+        if (saved) bar.Children.Add(Btn("Remove key", "Remove the Hybrid Analysis key", "Deletes the saved key from this computer.", "hybrid-remove", () => _ = RemoveKey(), enabled: live && !_keyBusy));
+        if (_keyNote is not null)
+        {
+            var note = new TextBlock { Text = _keyNote, Style = (Style)FindResource("Quiet"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Focusable = true };
+            AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
+            bar.Children.Add(note);
+        }
+        rows.Children.Add(bar);
+        SettingsBody.Children.Add(Panel(rows));
+    }
+
+    private async Task SaveKey(PasswordBox box)
+    {
+        if (_keyBusy) return;
+        if (box.Password.Trim().Length == 0) { _keyNote = "Paste your key first."; RenderSettings(true); return; }
+        _keyBusy = true;
+        var r = await SetClient.SetHybridKey(box.Password, _stop.Token);
+        box.Clear();
+        await KeyDone(r.State == ReadingState.Known, r, "Key saved.", "The key could not be saved. Nothing was changed.");
+    }
+
+    private async Task RemoveKey()
+    {
+        if (_keyBusy) return;
+        _keyBusy = true;
+        var r = await SetClient.ClearHybridKey(_stop.Token);
+        await KeyDone(r.State == ReadingState.Known, r, "Key removed.", "The key could not be removed. Nothing was changed.");
+    }
+
+    private async Task KeyDone(bool ok, Reading<HybridKeyState> r, string done, string failed)
+    {
+        _keyNote = ok ? done : r.Reason == "refused:not_elevated" || r.State == ReadingState.Denied ? "This needs administrator rights. Nothing was changed." : failed;
+        if (ok) _hyb = await _client.GetHybridStatus(_stop.Token) ?? _hyb;
+        _keyBusy = false;
+        RenderSettings(true);
+    }
+
+    // 4b. Export for analysis: the Host writes the files; this page only asks, then opens the folder it names.
+
+    private void Export(bool live)
+    {
+        SettingsBody.Children.Add(Section("Export for analysis", "Save a report of what GhostFence found, to read yourself or to give to an AI assistant. Names, addresses and secrets are hidden as far as possible. Look through the files before you share them."));
+        var rows = new StackPanel();
+        LiveLogBlock(rows);
+        var pick = new WrapPanel { Margin = new Thickness(0, 10, 0, 6) };
+        pick.Children.Add(Small("Period"));
+        foreach (var (days, label) in new[] { (1, "Last day"), (7, "Last 7 days"), (30, "Last 30 days") })
+        {
+            var rb = new RadioButton { Content = label, GroupName = "export-days", IsChecked = _exDays == days, Tag = "export-days:" + days, Margin = new Thickness(0, 0, 14, 0), IsEnabled = live && !_exBusy };
+            AutomationProperties.SetName(rb, "Export period: " + label.ToLowerInvariant());
+            var d = days;
+            rb.Checked += (_, _) => { if (_exDays != d) { _exDays = d; _exNote = null; RenderSettings(); } };
+            pick.Children.Add(rb);
+        }
+        rows.Children.Add(pick);
+        var bar = new WrapPanel { Margin = new Thickness(0, 4, 0, 10) };
+        bar.Children.Add(Btn(_exBusy ? "Working..." : "Export", "Export a findings report", "Writes a report for the chosen period and opens its folder. Nothing leaves this computer.", "export", () => _ = ExportReport(), primary: true, enabled: live && !_exBusy));
+        if (_exNote is not null)
+        {
+            var note = new TextBlock { Text = _exNote, Style = (Style)FindResource("Quiet"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Focusable = true };
+            AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
+            bar.Children.Add(note);
+        }
+        rows.Children.Add(bar);
+        SettingsBody.Children.Add(Panel(rows));
+    }
+
+    /// <summary>The live findings log: one calm sentence, the whole path of today's file (wrapped, never cut), and two buttons. The Host writes it; this page only shows where.</summary>
+    private void LiveLogBlock(StackPanel rows)
+    {
+        if (_liveLog is not { } l) return;
+        var last = Local(l.LastEntryAt);
+        var sentence = !l.Enabled ? "The live findings log is off. You can switch it on under \"What GhostFence watches\"."
+            : l.State == "problem" ? "GhostFence could not write the live log just now. It keeps watching, and tries again."
+            : last is null ? "The live findings log is on. Nothing has been written today yet."
+            : $"Writing to today's log, last entry {last.Value.ToString("HH:mm", CultureInfo.CurrentCulture)}.";
+        var note = new TextBlock { Text = sentence, Style = (Style)FindResource("Quiet"), TextWrapping = TextWrapping.Wrap, Focusable = true, Margin = new Thickness(0, 10, 0, 6) };
+        AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
+        rows.Children.Add(note);
+        var path = new TextBox { Text = l.Path, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("Field"), Tag = "livelog-path", Margin = new Thickness(0, 0, 0, 6) };
+        AutomationProperties.SetName(path, "Today's live log file");
+        rows.Children.Add(path);
+        var bar = new WrapPanel { Margin = new Thickness(0, 2, 0, 6) };
+        bar.Children.Add(Btn("Copy path", "Copy the path of today's live log", "Puts the full path on the clipboard.", "livelog-copy", () =>
+        {
+            try { Clipboard.SetText(l.Path); _exNote = "Path copied."; } catch (System.Runtime.InteropServices.COMException) { _exNote = "The path could not be copied. Select it and press Ctrl+C."; }
+            RenderSettings(true);
+        }));
+        bar.Children.Add(Btn("Open folder", "Open the live log folder", "Opens the folder that holds the daily log files.", "livelog-open", () =>
+        {
+            if (!Directory.Exists(l.Folder)) { _exNote = "The folder does not exist yet. It appears with the first entry."; RenderSettings(true); return; }
+            try { Process.Start("explorer.exe", $"\"{l.Folder}\""); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _exNote = "The folder could not be opened."; RenderSettings(true); }
+        }));
+        rows.Children.Add(bar);
+    }
+
+    private async Task ExportReport()
+    {
+        if (_exBusy) return;
+        (_exBusy, _exNote) = (true, "Working on it. This can take a few seconds.");
+        RenderSettings();
+        var r = await _client.ExportReport(_exDays, _stop.Token);
+        _exBusy = false;
+        if (r is { State: ReadingState.Known, Value: { } v })
+        {
+            _exNote = $"Done. The files are in {v.Folder}.{(v.Truncated ? " Some detail was left out to keep them small." : "")}";
+            if (Directory.Exists(v.Folder)) { try { Process.Start("explorer.exe", $"\"{v.Folder}\""); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _exNote += " The folder could not be opened."; } }
+        }
+        else
+            _exNote = "Could not export: " + (r.Reason switch
+            {
+                "export:busy" => "another export is already running. Try again in a moment.",
+                "export:timeout" => "it took too long and was stopped.",
+                "export:write_failed" => "the files could not be saved.",
+                Why.Denied => "this account is not allowed to ask for it.",
+                Why.Down => "GhostFence is not running.",
+                _ => "GhostFence did not answer as expected.",
+            });
+        RenderSettings();
     }
 
     // 5. History

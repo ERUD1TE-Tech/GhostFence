@@ -1,5 +1,6 @@
 <#
- One elevated batch for everything that needs administrator rights. It takes one UAC click and writes a results file. Run unelevated: the script publishes (no elevation needed), re-launches itself elevated (one
+ One elevated batch for everything the agent cannot do itself. The owner's part is one UAC click; the agent reads the
+ results file afterwards. Run unelevated: the script publishes (no elevation needed), re-launches itself elevated (one
  prompt), waits, and prints the result.
  Today it covers T12 (does the Host see everything when elevated: process/task coverage, Security log, Tasks folder watcher)
  and T24 (CPU and memory elevated, against the targets), and runs deploy\probe-decisions.ps1: the F4 control pipe's positive path

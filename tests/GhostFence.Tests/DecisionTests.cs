@@ -196,11 +196,11 @@ public sealed class DecisionTests
         b.Cancel(new Who(), held[1].Nonce, w);
         b.Preview(new Who(), "trust", ["autorun:k23"], t.Store, w);
 
-        // ten previews a minute
+        // sixty previews a minute (one click is one preview; ten was too tight for working through a list)
         c.Ms += 61_000;
         b.Sweep(w);
         var errors = 0;
-        for (var i = 0; i < 12; i++)
+        for (var i = 0; i < DecisionBroker.PreviewsPerMinute + 2; i++)
             try { b.Preview(new Who(), "trust", [$"autorun:k{i % 4}"], t.Store, w); } catch (DecisionError e) when (e.Reason == "limit") { errors++; }
         Assert.True(errors >= 2, "the per-minute rate limit never fired");
     }

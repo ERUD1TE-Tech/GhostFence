@@ -54,12 +54,12 @@ public sealed class SettingsTests
             var path = Path.Combine(Path.GetTempPath(), $"gf-{Guid.NewGuid():N}.db");
             using (var s = new Store(path))
             {
-                s.Exec("DROP TABLE settings; PRAGMA user_version=13;");
+                s.Exec("DROP TABLE settings; DROP TABLE hybrid_cache; PRAGMA user_version=13;");
                 if (withHistory) Ledger.Append(s, "an old row", T0);
             }
             SqliteConnection.ClearAllPools();
             using var t = new TempStore(path);
-            Assert.Equal(14, t.Store.SchemaVersion);
+            Assert.Equal(15, t.Store.SchemaVersion);
             return Settings.Read(t.Store, T0).AlertLevel;
         }
         Assert.Equal("balanced", Upgraded(true));
@@ -70,7 +70,7 @@ public sealed class SettingsTests
     public void An_install_that_already_had_findings_becomes_balanced()
     {
         var path = Path.Combine(Path.GetTempPath(), $"gf-{Guid.NewGuid():N}.db");
-        using (var s = new Store(path)) { SeedFinding(s); s.Exec("DROP TABLE settings; DELETE FROM audit_ledger; PRAGMA user_version=13;"); }
+        using (var s = new Store(path)) { SeedFinding(s); s.Exec("DROP TABLE settings; DROP TABLE hybrid_cache; DELETE FROM audit_ledger; PRAGMA user_version=13;"); }
         SqliteConnection.ClearAllPools();
         using var t = new TempStore(path);
         Assert.Equal("balanced", Settings.Read(t.Store, T0).AlertLevel);

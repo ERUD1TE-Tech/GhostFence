@@ -110,11 +110,27 @@ public sealed class ReplayServer(string pipeName, Scenario scenario)
                 if (refusal is { } r) return Error(id, "refused", r.Message, r.Reason);
                 result = value;
             }
+            else if (method is "hybrid.status" or "hybrid.key.set" or "hybrid.key.clear") result = HybridKey(method);
             else if (scenario.Steps[Current].Results.TryGetValue(method, out var node)) result = node?.DeepClone();
             else return Error(id, "unknown_method", $"Unknown method '{method}'.");
             return new JsonObject { ["v"] = 1, ["id"] = id?.DeepClone(), ["ok"] = true, ["result"] = JsonSerializer.SerializeToNode(result) }.ToJsonString();
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return Error(id, "bad_request", "Invalid request."); }
+    }
+
+    // ---- online file check: whether a key is saved is remembered here (seeded by the fixture's "hybrid.status"); the switch is read from the settings state. The key itself is
+    // never kept. "hybrid.lookup" is a plain fixture answer: this server makes no network call.
+    private bool? _keySaved;
+
+    private JsonNode HybridKey(string method)
+    {
+        lock (_settingsLock)
+        {
+            _keySaved ??= scenario.Steps.Select(s => s.Results.GetValueOrDefault("hybrid.status")).OfType<JsonObject>().FirstOrDefault()?["key_saved"]?.GetValue<bool>() ?? false;
+            if (method != "hybrid.status") _keySaved = method == "hybrid.key.set";
+            var on = Settings()?["features"] is JsonArray fs && fs.OfType<JsonObject>().Any(f => Text(f["key"]) == "feature.online_check" && Text(f["state"]) == "on");
+            return method == "hybrid.status" ? new JsonObject { ["online_check"] = on, ["key_saved"] = _keySaved } : new JsonObject { ["key_saved"] = _keySaved };
+        }
     }
 
     // ---- settings: the one stateful method. The first step that has "settings.get" seeds it. It follows the real contract: stored keys ("feature.x",

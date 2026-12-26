@@ -84,14 +84,23 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
 
         // Read-only local API. It reports health through the bus: only this loop thread may write to SQLite.
         var config = service ? HostConfig.Load(dir, bus.Report) : HostConfig.None;   // which extra accounts may read status (never decide)
-        var ipc = new IpcServer(dbPath, Environment.GetEnvironmentVariable("GHOSTFENCE_PIPE") ?? "ghostfence", restricted: service, bus.Report, config.Readers); // the override lets a test Host run beside a real one
+        ReportScheduler? reports = null; ReportExporter? exporter = null; LiveLog? liveLog = null;
+        try
+        {
+            ReportFolder.Prepare(dir, service, config.Readers);   // owner-readable findings reports (docs/rnd/FINDINGS_LOG.md); local only
+            reports = new ReportScheduler(dir, dbPath, DateTime.UtcNow);
+            liveLog = new LiveLog(dir, dbPath);                   // the live findings log (docs/rnd/LIVE_LOG.md): a worker thread, never this loop
+            exporter = new ReportExporter(dir, line => bus.Run(s => Ledger.Append(s, line)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { bus.Report("reports", "degraded", "Findings reports are off: " + e.Message); }
+        var ipc = new IpcServer(dbPath, Environment.GetEnvironmentVariable("GHOSTFENCE_PIPE") ?? "ghostfence", restricted: service, bus.Report, config.Readers, exporter); // the override lets a test Host run beside a real one
         _ = Task.Run(() => ipc.RunAsync(ct), ct).ContinueWith(
             t => bus.Report("ipc", "error", t.Exception!.GetBaseException().Message), TaskContinuationOptions.OnlyOnFaulted);
 
         // Decisions: the control pipe only plans and asks; every write is a command the bus runs on THIS thread (see RunCommands below).
         var broker = new DecisionBroker(() => Environment.TickCount64, service ? "service" : "console");
         var inline = new InlineWriter(store);
-        var ctl = new CtlServer(dbPath, Environment.GetEnvironmentVariable("GHOSTFENCE_CTL_PIPE") ?? "ghostfence-ctl", service, new CtlApi(broker, bus), report: bus.Report);
+        var ctl = new CtlServer(dbPath, Environment.GetEnvironmentVariable("GHOSTFENCE_CTL_PIPE") ?? "ghostfence-ctl", service, new CtlApi(broker, bus, new HybridService(dir, service)), report: bus.Report);
         _ = Task.Run(() => ctl.RunAsync(ct), ct).ContinueWith(
             t => bus.Report("ctl", "error", t.Exception!.GetBaseException().Message), TaskContinuationOptions.OnlyOnFaulted);
 
@@ -146,6 +155,10 @@ sealed class MonitorService(ILogger<MonitorService> log) : BackgroundService
                 Diag.Error(store, "host", "cycle_failed", e, now);
                 if (failures >= 5) throw;
             }
+
+            try { reports?.Poll(store, now); }
+            catch (Microsoft.Data.Sqlite.SqliteException e) { log.LogWarning(e, "Report scheduling failed."); }
+            liveLog?.Poll(store, now);   // two cheap queries; a changed state starts one background worker, a failure is recorded once
 
             if (now - lastSample >= Diag.SampleEvery)
             {

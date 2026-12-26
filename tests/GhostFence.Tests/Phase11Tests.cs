@@ -25,7 +25,7 @@ public sealed class UiContractTests
     public void Schema_is_current_and_revision_starts_at_zero()
     {
         using var t = new TempStore();
-        Assert.Equal(14, t.Store.SchemaVersion);
+        Assert.Equal(15, t.Store.SchemaVersion);
         Assert.Equal(0, t.Store.Revision);
     }
 

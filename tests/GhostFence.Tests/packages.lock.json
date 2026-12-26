@@ -117,6 +117,11 @@
         "resolved": "11.0.1",
         "contentHash": "Wv979ZuULHO6tPZKue5W5BHfDUQ5CraE5R5YlcFyzruqTssOT4ePSmo1Y6aTCHZu3WF6LukqeXQ+OOKwsgvxXg=="
       },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "+gV7Rrx2fQXRfCxeXqMTOaaWOpvRy6E/6iy2tnNiY3bjoptXHEZMP+PP/+xVdBi8uERH31u4nJk0lhKOh75yyA=="
+      },
       "xunit.abstractions": {
         "type": "Transitive",
         "resolved": "2.0.3",
@@ -168,7 +173,8 @@
         "dependencies": {
           "GhostFence.Safety": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
-          "System.Diagnostics.EventLog": "[11.0.1, )"
+          "System.Diagnostics.EventLog": "[11.0.1, )",
+          "System.Security.Cryptography.ProtectedData": "[11.0.1, )"
         }
       },
       "ghostfence.replay": {

@@ -26,7 +26,7 @@ public class StoreTests
     public void Opens_in_wal_mode_at_latest_schema()
     {
         using var t = new TempStore();
-        Assert.Equal(14, t.Store.SchemaVersion);
+        Assert.Equal(15, t.Store.SchemaVersion);
         Assert.Equal("wal", t.Store.Scalar("PRAGMA journal_mode"));
     }
 

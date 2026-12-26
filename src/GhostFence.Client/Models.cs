@@ -21,6 +21,25 @@ public sealed record Page<T>(List<T> Items, int Total, bool Truncated);
 public sealed record WaitResult(long Revision, bool Changed);
 public sealed record LedgerRow(long Seq, string Ts, string Payload);
 public sealed record LedgerPage(List<LedgerRow> Items, bool Truncated);
+
+/// <summary>The evidence sheet of incidents.get (sheet version 1). Absent (null) from an older monitor; Format is text, mono, hash or time (an ISO UTC stamp).</summary>
+public sealed record SheetRowInfo(string Label, string Value, string Format = "text");
+public sealed record SheetItemInfo(string Title, string? Path, int Instances, List<SheetRowInfo> Rows);
+public sealed record SheetInfo(int Version, List<SheetItemInfo> Items, int Omitted, List<string> Drivers, List<string> Relief,
+    string Verdict, string Reference, List<string> Checks, string? Note);
+
+/// <summary>The one rule for Open folder, shared by every window: a file that exists on one of this computer's own drives. A share is never opened (opening it would contact whoever serves it).</summary>
+public static class LocalFile
+{
+    /// <summary>Null when the folder may be opened; otherwise the reason, in words that finish "Open folder is off: ...".</summary>
+    public static string? WhyNot(string? path) =>
+        path is not { Length: > 3 } || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\' ? "this is not on a local drive"
+        : new DriveInfo(path[..1]).DriveType is not (DriveType.Fixed or DriveType.Removable) ? "this is not on a local drive"
+        : !File.Exists(path) ? "the file is no longer there" : null;
+
+    public static bool IsOnLocalDrive(string? path) => WhyNot(path) is null;
+}
+
 public sealed record SeenGroup(string Title, string Label, string What, string? Detail, string? Program, string? StartedBy, string? User, string? Meaning, int Count, string FirstTs, string LastTs, bool Usual, string? Extra = null);
 public sealed record SeenPage(List<SeenGroup> Items, bool Truncated, long NextBefore);
 
@@ -70,6 +89,16 @@ public sealed record WouldInterrupt(int Quiet, int Balanced, int Thorough);
 /// <summary>One ledgered change. To put it back send <c>What = Old</c> with Expected <c>What = New</c> ("" clears a snooze or quiet hours).</summary>
 public sealed record SettingsChange(string At, string What, string Old, string New);
 /// <param name="Problems">Stored values that were damaged and replaced by their default (null from an older monitor).</param>
+public sealed record ExportFile(string Name, long Bytes, string Sha256);
+public sealed record ExportResult(string Folder, List<ExportFile> Files, string ManifestSha256, bool Truncated, bool LedgerRecorded);
+/// <summary>The live findings log: State is off, waiting (no entry today), writing or problem. Path is today's plain-text file; Folder holds every day's files.</summary>
+public sealed record LiveLogInfo(bool Enabled, string State, string Folder, string Path, string? LastEntryAt);
+/// <summary>The online file check: is the switch on and is a key saved. The key itself never reaches a client.</summary>
+public sealed record HybridStatusInfo(bool OnlineCheck, bool KeySaved);
+public sealed record HybridKeyState(bool KeySaved);
+/// <summary>Status: found, no_report, offline, key_rejected, rate_limited, unexpected. Verdict (found only): clean, suspicious or malicious.</summary>
+public sealed record HybridResultInfo(string Status, string Sha256, string? Verdict, int? ThreatScore, int? ScannerCount, string? LastAnalysis, string ReportUrl, bool Cached, string CheckedAt, string? ResumeAt = null);
+public sealed record HybridStored(HybridResultInfo? Result);
 public sealed record SettingsInfo(int Schema, string AlertLevel, IReadOnlyList<FeatureInfo> Features, string? SnoozeUntil, string? QuietHours, string Digest,
     [property: System.Text.Json.Serialization.JsonPropertyName("would_interrupt_7d")] WouldInterrupt WouldInterrupt7d, IReadOnlyList<SettingsChange> History,
     IReadOnlyList<string>? Problems = null);

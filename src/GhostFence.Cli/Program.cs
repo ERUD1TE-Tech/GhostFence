@@ -9,9 +9,9 @@ var dbIx = Array.IndexOf(args, "--db");
 var db = dbIx >= 0 && dbIx + 1 < args.Length ? args[dbIx + 1]
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GhostFence", "ghostfence.db");
 
-if (cmd is not ("inventory" or "baseline" or "diff" or "status" or "incidents" or "incident" or "propose" or "approve" or "undo" or "actions" or "ipc" or "trust" or "untrust" or "trusted" or "ack" or "diag" or "self" or "audit" or "logs" or "ports" or "settings"))
+if (cmd is not ("inventory" or "baseline" or "diff" or "status" or "incidents" or "incident" or "propose" or "approve" or "undo" or "actions" or "ipc" or "trust" or "untrust" or "trusted" or "ack" or "diag" or "self" or "audit" or "logs" or "ports" or "settings" or "report" or "log"))
 {
-    Console.Error.WriteLine("usage: ghostfence settings [set key=value...]|ports|inventory|baseline|diff|status|diag [--days N] [--ui-logs DIR]|incidents|incident <id>|propose <incident>|approve <action>|undo <action>|actions [incident]|trust <incident|key> [--note T] [--yes]|untrust <id>|trusted|ack <incident>|ipc <method> [key=value...] [--db PATH] [--pipe NAME] [--all]");
+    Console.Error.WriteLine("usage: ghostfence log [--since 2h|30m|1d|\"2026-12-25 10:00\"] [--follow] [--db PATH] | report --days N [--out FOLDER] [--db PATH] [--full-detail --confirm TEXT] | report --verify FOLDER [--db PATH]|settings [set key=value...]|ports|inventory|baseline|diff|status|diag [--days N] [--ui-logs DIR]|incidents|incident <id>|propose <incident>|approve <action>|undo <action>|actions [incident]|trust <incident|key> [--note T] [--yes]|untrust <id>|trusted|ack <incident>|ipc <method> [key=value...] [--db PATH] [--pipe NAME] [--all]");
     return 2;
 }
 
@@ -19,6 +19,32 @@ if (cmd == "ports") // ghostfence ports : current TCP listeners + UDP endpoints 
 {
     foreach (var l in new NativeListenerSource().Read().OrderBy(l => l.Protocol).ThenBy(l => l.Port)) Console.WriteLine(Listeners.Describe(l));
     return 0;
+}
+
+// ghostfence log [--since T] [--follow]: the live findings log (docs/rnd/LIVE_LOG.md), read-only. The folder is Reports\live next to the database.
+if (cmd == "log")
+{
+    var sinceArg = Array.IndexOf(args, "--since") is var si and >= 0 && si + 1 < args.Length ? args[si + 1] : null;
+    var liveDir = LiveLog.Dir(Path.GetDirectoryName(Path.GetFullPath(db))!);
+    if (!Directory.Exists(liveDir) && Array.IndexOf(args, "--db") < 0 && Directory.Exists(LiveLog.Dir(DataDir.Default(true)))) liveDir = LiveLog.Dir(DataDir.Default(true));   // the service keeps its own
+    DateTime? since = null;
+    if (sinceArg is not null)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(sinceArg, @"^(\d+)([mhd])$");
+        if (m.Success) since = DateTime.Now - (m.Groups[2].Value switch { "m" => TimeSpan.FromMinutes(int.Parse(m.Groups[1].Value)), "h" => TimeSpan.FromHours(int.Parse(m.Groups[1].Value)), _ => TimeSpan.FromDays(int.Parse(m.Groups[1].Value)) });
+        else if (DateTime.TryParse(sinceArg, System.Globalization.CultureInfo.CurrentCulture, System.Globalization.DateTimeStyles.None, out var t)) since = t;
+        else { Console.Error.WriteLine("--since needs a time like 2h, 30m, 1d or \"2026-12-25 10:00\"."); return 2; }
+    }
+    if (!Directory.Exists(liveDir)) { Console.Error.WriteLine($"No live log at {liveDir}. Use --db PATH (the service keeps its own, and reading it needs an Administrator)."); return 2; }
+    try
+    {
+        if (!args.Contains("--follow")) { foreach (var l in LiveLog.Since(liveDir, since ?? DateTime.Today)) Console.WriteLine(l); return 0; }
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        LiveLog.Follow(liveDir, since, Console.WriteLine, stop.Token);
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine("Could not read the live log: " + e.Message); return 2; }
 }
 
 if (cmd == "ipc") // reference client for the running monitor's read-only local API
@@ -56,6 +82,54 @@ var writes = cmd switch
 };
 if (writes && CliWriteGuard.Refusal(db, args.Contains(CliWriteGuard.OfflineFlag), CliWriteGuard.HostRunning) is { } refused)
 { Console.Error.WriteLine(refused); return 2; }
+
+// ghostfence report: the findings report (SUMMARY.md, findings.jsonl, manifest.json, and a zip) for the last N days. Read-only on the database; local files only.
+if (cmd == "report")
+{
+    string? Arg(string n) { var i = Array.IndexOf(args, n); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+    if (!File.Exists(db)) { Console.Error.WriteLine($"No database at {db}. Use --db PATH (the service keeps its own, and reading it needs an Administrator)."); return 2; }
+    try
+    {
+        using var ro = new Store(db, readOnly: true);
+        if (Arg("--verify") is { } vdir)
+        {
+            // The live log sits in Reports\live: inside the folder given (the Reports folder itself) or beside it (a report folder).
+            var liveV = Path.Combine(vdir, "live") is var inside && Directory.Exists(inside) ? inside : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(vdir)) ?? "", "live");
+            var hasManifest = File.Exists(Path.Combine(vdir, "manifest.json"));
+            string? msha = null;
+            var bad = hasManifest || !Directory.Exists(liveV) ? ReportFolder.Verify(vdir, out msha) : new List<string>();
+            foreach (var b in bad) Console.WriteLine("  PROBLEM: " + b);
+            if (msha is not null) Console.WriteLine(ReportFolder.InLedger(ro, msha) ? "Manifest hash is recorded in the ledger." : "Manifest hash is NOT in this database's ledger (reports made by the command line are not recorded there).");
+            if (hasManifest || !Directory.Exists(liveV)) Console.WriteLine(bad.Count == 0 ? "Files match the manifest." : "Files do NOT match the manifest.");
+            if (Directory.Exists(liveV) && LiveLog.Files(liveV, "jsonl").Count > 0)
+            {
+                var liveBad = LiveLog.Verify(liveV);
+                foreach (var b in liveBad) Console.WriteLine("  PROBLEM: " + b);
+                Console.WriteLine(liveBad.Count == 0 ? "Live log: every line follows the one before it (a hash chain: it shows edits and removals, it does not prove who wrote it; the newest line is only checked once another follows)." : "Live log: the chain is BROKEN.");
+                bad.AddRange(liveBad);
+            }
+            return bad.Count == 0 ? 0 : 1;
+        }
+        var rDays = Arg("--days") is { } ds ? (int.TryParse(ds, out var dn0) && dn0 is >= 1 and <= 365 ? dn0 : 0) : 7;
+        if (rDays == 0) { Console.Error.WriteLine("--days needs a whole number from 1 to 365."); return 2; }
+        var full = args.Contains("--full-detail");
+        if (full)
+        {
+            Console.Error.WriteLine("WARNING: full detail includes personal data: account names, the computer name, file paths and network addresses. Only share it with someone you trust.");
+            var said = Arg("--confirm") ?? (Console.IsInputRedirected ? null : PromptLine($"Type \"{FindingsReport.FullDetailPhrase}\" to continue: "));
+            if (!string.Equals(said?.Trim(), FindingsReport.FullDetailPhrase, StringComparison.OrdinalIgnoreCase)) { Console.Error.WriteLine("Not confirmed. Nothing was written."); return 2; }
+        }
+        var outDir = Path.GetFullPath(Arg("--out") ?? $"GhostFence-report-{DateTime.Now:yyyyMMdd-HHmmss}");
+        var res = FindingsReport.Build(ro, DateTime.UtcNow, new ReportOptions(rDays, full));
+        ReportFolder.Write(outDir, res, zip: true);
+        Console.WriteLine($"Wrote {FindingsReport.FileNames.Length} files and {FindingsReport.ZipName} to {outDir}{(res.Truncated ? " (some detail was cut to keep it small; see the truncation section)" : "")}.");
+        foreach (var e in ReportFolder.Describe(res.Files)) Console.WriteLine($"  {e.Name,-15} {e.Bytes,10:N0} bytes  sha256 {e.Sha256}");
+        return 0;
+    }
+    catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+    { Console.Error.WriteLine("Could not make the report: " + e.Message); return 2; }
+    static string? PromptLine(string p) { Console.Error.Write(p); return Console.ReadLine(); }
+}
 
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(db))!);
 using var store = new Store(db);

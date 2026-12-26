@@ -20,6 +20,7 @@ if ($svc) {
 } else { Write-Host "Service $name is not installed." }
 
 if ($PSCmdlet.ShouldProcess('HKLM Run', 'Remove the sign-in entry')) { Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'GhostFence' -ErrorAction SilentlyContinue }
+if ($PSCmdlet.ShouldProcess('Task Scheduler', 'Remove the GhostFence app tasks')) { foreach ($t in 'GhostFence App', 'GhostFence App (open)') { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue } }
 if (Test-Path -LiteralPath $InstallDir) {
     Assert-SafePath $InstallDir
     if ($PSCmdlet.ShouldProcess($InstallDir, 'Remove the files the installer wrote')) {

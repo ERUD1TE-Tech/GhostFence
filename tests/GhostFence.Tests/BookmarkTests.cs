@@ -146,12 +146,12 @@ public class BookmarkTests
         var path = Path.Combine(Path.GetTempPath(), $"gf-{Guid.NewGuid():N}.db");
         using (var s = new Store(path))
         {
-            s.Exec("ALTER TABLE baseline_state DROP COLUMN fp_version; ALTER TABLE findings DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TRIGGER rev_gap_i; DROP TABLE event_gap; DROP TABLE event_bookmark; DROP TABLE settings; PRAGMA user_version=10;");
+            s.Exec("ALTER TABLE baseline_state DROP COLUMN fp_version; ALTER TABLE findings DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN fp_version; ALTER TABLE trust_decisions DROP COLUMN expires_at; ALTER TABLE trust_decisions DROP COLUMN revoked_reason; ALTER TABLE trust_decisions DROP COLUMN updated_at; DROP TRIGGER rev_gap_i; DROP TABLE event_gap; DROP TABLE event_bookmark; DROP TABLE settings; DROP TABLE hybrid_cache; PRAGMA user_version=10;");
             s.Exec("INSERT INTO event_cursor VALUES('System',$t)", null, ("$t", Store.Iso(T0)));
         }
         SqliteConnection.ClearAllPools();
         using var t = new TempStore(path);
-        Assert.Equal(14, t.Store.SchemaVersion);
+        Assert.Equal(15, t.Store.SchemaVersion);
         var row = Assert.Single(t.Store.Rows("SELECT channel,generation,last_record_id,last_time FROM event_bookmark"));
         Assert.Equal(("System", 0L, 0L, Store.Iso(T0)), ((string)row[0]!, (long)row[1]!, (long)row[2]!, (string)row[3]!));
         Assert.Equal(0, Count(t, "SELECT COUNT(*) FROM event_gap"));

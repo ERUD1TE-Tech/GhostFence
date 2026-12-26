@@ -111,10 +111,35 @@
                                                            "total":  0,
                                                            "truncated":  false
                                                        },
-                                      "settings.get":  {
+                                      "report.export":  {
+                                         "folder":  "C:\\ProgramData\\GhostFence\\Reports\\export-20261220-174113-7d",
+                                         "files":  [ { "name": "SUMMARY.md", "bytes": 9000, "sha256": "00" } ],
+                                         "manifest_sha256":  "00",
+                                         "truncated":  false,
+                                         "ledger_recorded":  true
+                                     },
+                                     "hybrid.status": { "online_check": false, "key_saved": false },
+ "hybrid.lookup": { "status": "found", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "verdict": "clean", "threat_score": 0, "scanner_count": 12, "last_analysis": "2026-12-20T10:00:00.000Z", "report_url": "https://hybrid-analysis.com/sample/0000000000000000000000000000000000000000000000000000000000000000", "cached": false, "checked_at": "2026-12-25T09:00:00.000Z" },
+ "hybrid.result": { "result": { "status": "found", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "verdict": "clean", "threat_score": 0, "scanner_count": 12, "last_analysis": "2026-12-20T10:00:00.000Z", "report_url": "https://hybrid-analysis.com/sample/0000000000000000000000000000000000000000000000000000000000000000", "cached": true, "checked_at": "2026-12-25T06:00:00.000Z" } },
+ "livelog.status":  {
+                                                            "enabled":  true,
+                                                            "state":  "writing",
+                                                            "folder":  "C:\\ProgramData\\GhostFence\\Reports\\live",
+                                                            "path":  "C:\\ProgramData\\GhostFence\\Reports\\live\\findings-2026-12-25.log",
+                                                            "last_entry_at":  "2026-12-25T09:15:03.000Z"
+                                                        },
+                                     "settings.get":  {
                                                            "schema":  1,
                                                            "alert_level":  "balanced",
-                                                           "features":  [
+                                                           "features":  [ { "key": "feature.online_check", "label": "Online file check", "description": "Lets you look up a file's reputation online, only when you press Check reputation. Only the file's SHA-256 fingerprint is sent, never its name, path or contents. Needs a Hybrid Analysis key below.", "state": "off", "locked": false, "reason": null },
+                                                                            {
+                                                                                "key":  "feature.live_log",
+                                                                                "label":  "Live findings log",
+                                                                                "description":  "Appends each new finding, decision and health change to a daily log file as it happens. Names, addresses and secrets are hidden.",
+                                                                                "state":  "on",
+                                                                                "locked":  false,
+                                                                                "reason":  null
+                                                                            },
                                                                             {
                                                                                 "key":  "feature.listening_ports",
                                                                                 "label":  "Listening ports",

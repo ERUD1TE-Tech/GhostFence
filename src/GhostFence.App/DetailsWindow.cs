@@ -8,6 +8,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using GhostFence.Client;
 using GhostFence.Safety;
 
 namespace GhostFence.App;
@@ -50,7 +51,6 @@ internal sealed class DetailsWindow : Window
         var local = Look.IsLocalFile(item.Target);
         if (local)
         {
-            bar.Children.Add(Tool("Open folder", () => Process.Start("explorer.exe", $"/select,\"{item.Target}\"")));
             bar.Children.Add(Tool("Windows properties", () => Process.Start(new ProcessStartInfo(item.Target) { Verb = "properties", UseShellExecute = true })));
         }
         bar.Children.Add(Tool("Copy details", Copy));
@@ -62,6 +62,7 @@ internal sealed class DetailsWindow : Window
         Content = dock;
 
         Header();
+        if (!Look.IsEvent(item.Category)) PathBlock(item.Target);
         Recorded();
         if (local) ReadFile(item.Target);
         else if (LooksLikePath(item.Target)) Note("GhostFence did not open this: the file is not on one of this computer's own drives, or it is no longer there.");
@@ -109,7 +110,31 @@ internal sealed class DetailsWindow : Window
         var reasons = _item.Reasons.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Row("Why it is listed", reasons.Length == 0 ? "No reason was written down." : string.Join('\n', reasons.Select(Look.Reason)));
         Row("Recorded as", Display.Detail(_item.Key, 600), mono: true);
-        Row("Location", Display.Detail(_item.Target, 600), mono: true);
+    }
+
+    /// <summary>The whole path, never shortened, with the two things a person does with it. Open folder follows the one shared rule (a file on this computer's own drives).</summary>
+    private void PathBlock(string path)
+    {
+        _facts.Add(("Location", path));
+        var box = new TextBox { Text = Display.Detail(path, 32767), IsReadOnly = true, BorderThickness = default, Padding = default, Background = Brushes.Transparent, TextWrapping = TextWrapping.Wrap, FontFamily = (FontFamily)FindResource("Mono"), FontSize = 12.5, Margin = new Thickness(0, 8, 0, 0) };
+        box.SetResourceReference(ForegroundProperty, "Text");
+        System.Windows.Automation.AutomationProperties.SetName(box, "Full path");
+        _body.Children.Add(box);
+        var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var copy = Tool("Copy path", () => Clipboard.SetText(path));
+        copy.Margin = new Thickness(0, 0, 8, 0);
+        System.Windows.Automation.AutomationProperties.SetName(copy, "Copy path");
+        bar.Children.Add(copy);
+        var why = LocalFile.WhyNot(path);
+        if (why is null)
+        {
+            var open = Tool("Open folder", () => Process.Start("explorer.exe", $"/select,\"{path}\""));
+            open.Margin = new Thickness(0);
+            System.Windows.Automation.AutomationProperties.SetName(open, "Open folder");
+            bar.Children.Add(open);
+        }
+        _body.Children.Add(bar);
+        if (why is not null && LooksLikePath(path)) Note("Open folder is off: " + why + ".");
     }
 
     // ---- what the file itself says --------------------------------------------------------------------------------------------------
